@@ -23,7 +23,8 @@ updates:
       # 大型移行になるものはメジャーを自動提案させない（手動で計画して上げる）
       - dependency-name: "next"
         update-types: ["version-update:semver-major"]
-      # next と同じメジャーで揃える。v16 は flat config 専用で .eslintrc.json では動かない（#363）
+      # next と同じメジャーで揃える（#363）。設定は #432 で flat config（eslint.config.mjs）へ移行済みだが、
+      # v16 は FlatCompat を介さず直接読み込む形になるので、next 16 へ上げるときに合わせて書き換える
       - dependency-name: "eslint-config-next"
         update-types: ["version-update:semver-major"]
       - dependency-name: "react"
@@ -36,8 +37,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@prisma/client"
         update-types: ["version-update:semver-major"]
+      # 実行環境の Node（next/.nvmrc）と同じメジャーで揃える。Node を上げるときに手で合わせる（#432）
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
-  # next/Dockerfile のベースイメージ（node:20-alpine）
+  # next/Dockerfile のベースイメージ（node:24-alpine）。
+  # Node のメジャーは next/.nvmrc・package.json の engines / @types/node と同時に上げる必要があり
+  # （CI の「Check version pins are in sync」がずれを検出する）、Dockerfile だけを上げる PR は通らないので提案させない。
   - package-ecosystem: "docker"
     directory: "/next"
     schedule: { interval: "weekly", day: "monday", time: "09:00", timezone: "Asia/Tokyo" }

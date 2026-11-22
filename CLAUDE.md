@@ -88,8 +88,8 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 cd next
 yarn dev              # 開発サーバー（webpack。Turbopack は Google Fonts の新URL形式を処理できず無効化）
 yarn build            # プロダクションビルド
-yarn lint             # ESLint
-yarn typecheck        # 型チェック (.next を再生成してから実行)
+yarn lint             # ESLint（flat config: eslint.config.mjs。src とルート直下の設定・scripts・prisma/seed.js を検査）
+yarn typecheck        # 型チェック (.next を再生成してから実行。src とルート直下の *.ts が対象)
 yarn test             # Vitest
 yarn create:admin     # 管理者ユーザーを対話形式で作成
 
@@ -282,5 +282,6 @@ worktree はコード編集・レビュー・`yarn lint` / `yarn test` / `yarn b
   - `main` への push: 上記に加え、GHCR へイメージを push して本番サーバーへデプロイ。デプロイは旧アプリを止める前に、新イメージで prisma CLI が起動できるかを確認する（#381）
 - 本番イメージの `node_modules` は standalone 出力の最小構成。migration 用の prisma CLI とその依存は `next/scripts/collect-prisma-cli-deps.js` がビルド時に集めてコピーし、イメージのビルドで CLI の起動確認を行う（#381）
 - 依存関係の更新は Dependabot（`.github/dependabot.yml`）が毎週月曜に PR を立てる。フレームワーク（Next / React / MUI / Prisma）のメジャー更新と MySQL のマイナー更新は自動提案させておらず、手動で計画して上げる
-- `deploy_production.yml` の `services.mysql.image` は Dependabot の対象外なので、compose 側の MySQL を上げたら手で合わせる
+- `deploy_production.yml` の `services.mysql.image` は Dependabot の対象外なので、compose 側の MySQL を上げたら同じ PR で合わせる。ずれていると CI の「Check version pins are in sync」が失敗する（#432）
+- Node の版は `next/.nvmrc` が正本（CI の setup-node が `node-version-file` で読む）。`next/Dockerfile` の `FROM node:<major>-alpine`・`package.json` の `engines.node`・`@types/node` のメジャーを合わせる。ずれは同じ CI ステップが検出する（#432）
 - `next/package.json` の `resolutions` は、依存元が古い版を固定していて Dependabot では直せない脆弱性の上書き（#394）: `postcss`（`next` が 8.4.31 を固定）と `@typescript-eslint/typescript-estree` 配下の `minimatch`（9 系に修正版がない）。依存元が新しい版を要求するようになったら外す

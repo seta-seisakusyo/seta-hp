@@ -11,8 +11,9 @@
 <!-- 実装した内容の詳細や技術的なポイントを記載 -->
 
 ## 動作確認
+- [ ] yarn lint / yarn typecheck / yarn test が通る
+- [ ] yarn build（または standalone イメージのビルド）が通る
 - [ ] yarn dev：ローカル環境での動作確認
-- [ ] yarn build/start：ローカル環境での動作確認
 - [ ] UI表示確認（必要な場合）
 
 ## 関連するIssue
