@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -8,55 +7,23 @@ import {
   Card,
   CardContent,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Link as MuiLink,
   TextField,
   Typography,
 } from "@mui/material";
 import SendIcon from "@mui/icons-material/Send";
 import MultiImageUpload from "@/components/MultiImageUpload";
-import { apiJson } from "@/lib/api-client";
-import { X_POST_MAX_IMAGES, X_POST_MAX_LENGTH, xWeightedLength } from "@/lib/x-constants";
+import { X_POST_MAX_IMAGES } from "@/lib/x-constants";
 import { X_HANDLE, X_PROFILE_URL } from "@/lib/site-config";
-
-interface XPostResponse {
-  postId?: string;
-  url?: string;
-}
-
-/** 本文にURLが含まれるか。X API は URL入り投稿だけ課金が13倍（$0.015 → $0.20）になる。 */
-const URL_PATTERN = /https?:\/\/\S+/i;
+import { useXPostForm } from "./useXPostForm";
 
 export default function XPostForm() {
-  const [text, setText] = useState("");
-  const [images, setImages] = useState<string[]>([]);
-  const [posting, setPosting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [posted, setPosted] = useState<XPostResponse | null>(null);
-
-  // X と同じ数え方（日本語・絵文字は2、URL は23）で残りを出す。
-  const remaining = useMemo(() => X_POST_MAX_LENGTH - xWeightedLength(text), [text]);
-  const tooLong = remaining < 0;
-  const isEmpty = text.trim().length === 0;
-  const containsUrl = useMemo(() => URL_PATTERN.test(text), [text]);
-
-  const handlePost = async () => {
-    setPosting(true);
-    setError(null);
-    setPosted(null);
-    try {
-      const result = await apiJson<XPostResponse>("/api/x/post", {
-        method: "POST",
-        body: { text, imageUrls: images },
-      });
-      setPosted(result);
-      setText("");
-      setImages([]);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "投稿に失敗しました");
-    } finally {
-      setPosting(false);
-    }
-  };
+  const form = useXPostForm();
 
   return (
     <Box sx={{ maxWidth: 680, mx: "auto" }}>
@@ -68,13 +35,13 @@ export default function XPostForm() {
         です。送信すると即座に公開され、取り消しは X 側でしか行えません。
       </Alert>
 
-      {posted && (
-        <Alert severity="success" sx={{ mb: 3 }} onClose={() => setPosted(null)}>
+      {form.posted && (
+        <Alert severity="success" sx={{ mb: 3 }} onClose={form.clearPosted}>
           投稿しました。
-          {posted.url && (
+          {form.posted.url && (
             <>
               {" "}
-              <MuiLink href={posted.url} target="_blank" rel="noopener noreferrer">
+              <MuiLink href={form.posted.url} target="_blank" rel="noopener noreferrer">
                 投稿を開く
               </MuiLink>
             </>
@@ -82,9 +49,9 @@ export default function XPostForm() {
         </Alert>
       )}
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
-          {error}
+      {form.error && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={form.clearError}>
+          {form.error}
         </Alert>
       )}
 
@@ -92,13 +59,13 @@ export default function XPostForm() {
         <CardContent>
           <TextField
             label="本文"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
+            value={form.text}
+            onChange={(e) => form.setText(e.target.value)}
             multiline
             minRows={5}
             fullWidth
-            error={tooLong}
-            disabled={posting}
+            error={form.tooLong}
+            disabled={form.posting}
             placeholder="制作の様子、新作の告知など"
           />
 
@@ -107,15 +74,15 @@ export default function XPostForm() {
               display: "flex",
               justifyContent: "flex-end",
               mt: 1,
-              color: tooLong ? "error.main" : "text.secondary",
+              color: form.tooLong ? "error.main" : "text.secondary",
             }}
           >
             <Typography variant="caption">
-              残り {remaining} 文字
+              残り {form.remaining} 文字
             </Typography>
           </Box>
 
-          {containsUrl && (
+          {form.containsUrl && (
             // 本文にURLを入れると1件 $0.20、入れなければ $0.015。
             // X 側もリンク付き投稿のリーチを絞る傾向があるため、リプライへの分離を促す。
             <Alert severity="warning" sx={{ mt: 1 }}>
@@ -129,26 +96,53 @@ export default function XPostForm() {
               画像（最大 {X_POST_MAX_IMAGES} 枚）
             </Typography>
             <MultiImageUpload
-              value={images}
-              onChange={setImages}
+              key={form.uploaderKey}
+              value={form.images}
+              onChange={form.setImages}
               maxImages={X_POST_MAX_IMAGES}
+              disabled={form.posting}
+              onUploadStateChange={form.onUploadStateChange}
             />
           </Box>
 
-          <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 3 }}>
+          <Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 2, mt: 3 }}>
+            {form.uploading && (
+              <Typography variant="caption" color="text.secondary">
+                画像のアップロードが終わるまで投稿できません
+              </Typography>
+            )}
             <Button
               variant="contained"
               startIcon={
-                posting ? <CircularProgress size={18} color="inherit" /> : <SendIcon />
+                form.posting ? <CircularProgress size={18} color="inherit" /> : <SendIcon />
               }
-              onClick={handlePost}
-              disabled={posting || isEmpty || tooLong}
+              onClick={form.requestPost}
+              disabled={!form.canPost}
             >
-              {posting ? "送信中..." : "X に投稿"}
+              {form.posting ? "送信中..." : "X に投稿"}
             </Button>
           </Box>
         </CardContent>
       </Card>
+
+      <Dialog open={form.confirmOpen} onClose={form.cancelConfirm}>
+        <DialogTitle>添付する画像を確認してください</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            一部の画像をアップロードできませんでした（{form.uploadError}）。
+            {form.images.length > 0
+              ? `このまま投稿すると、画面に表示されている ${form.images.length} 枚だけが添付されます。`
+              : "このまま投稿すると、画像なしで本文だけが投稿されます。"}
+            投稿は即座に公開され、取り消しは X 側でしか行えません。
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={form.cancelConfirm}>戻って画像を確認する</Button>
+          <Button variant="contained" onClick={form.confirmPost} disabled={!form.canPost}>
+            この内容で投稿
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
