@@ -470,6 +470,7 @@ Error response from daemon: Get "https://ghcr.io/v2/": denied: denied
 |-----------|------|
 | `scripts/renew-ssl.sh` | SSL 証明書の更新（1日2回のcronで実行） |
 | `scripts/backup-db.sh` | EC / Designer DB とアップロード画像のバックアップ（14日間保持、種類ごとに最低3件） |
+| `scripts/offsite-backup.sh` | バックアップの回ごとに S3 へ複製する（`backup-db.sh` が呼ぶ。`.env` に `OFFSITE_S3_BUCKET` がある時だけ）。`--latest` で S3 の最新の完了した回を確かめる |
 | `scripts/test-restore.sh` | バックアップを使い捨ての MySQL に戻して、件数と画像の参照を確認する（本番 DB には触れない） |
 | `scripts/check-upload-refs.sh` | DB が参照している画像（商品・対応スリーブ・作品）がファイルとして揃っているかを確認する（読み取りのみ） |
 | `scripts/monitor.sh` | EC / Designer のComposeサービス・外部経路・TLS証明書の残日数を監視 |
@@ -538,7 +539,47 @@ Designerが別パスの場合は `DESIGNER_PROJECT_DIR`、`DESIGNER_ENV_FILE`、
 - `monitor.sh` が種類ごとに最新のバックアップの古さを見て、26時間を超えたら通知します
   （`MONITOR_BACKUP_MAX_HOURS` で変更、`0` で無効）。導入直後は画像の tar がまだないので、
   一度 `sudo bash scripts/backup-db.sh` を手で実行してください
-- **保存先は同じサーバー内だけです。** サーバーごと失うと戻せないので、サーバー外への複製は別途必要です
+- サーバーごと失っても戻せるよう、`.env` に S3 を設定すると同じ回のファイルを Amazon S3 にも複製します（下記）
+
+### S3 への複製
+
+毎回のバックアップの最後に `offsite-backup.sh` が、同じ回のファイルを
+`s3://<バケット>/kaza-love/<時刻印>/` に置きます。
+
+- **上書きしない**: すべての書き込みに `--if-none-match "*"` を付け、バケットポリシーでも付いていない書き込みを拒否します
+- **揃った回だけ完了**: 3ファイルを送ったあと S3 の一覧でサイズを確かめ、最後に `_COMPLETE.txt`（各ファイルの SHA-256・サイズ）を置きます。
+  `_COMPLETE.txt` がない時刻印は途中までの回なので、復元に使いません
+- **送れなくても手元は残る**: 失敗してもサーバー内のバックアップは消しません。`monitor.sh` が状態（`backups/.offsite-status`）を見て、
+  失敗した時と、最後に送れたのが26時間より前の時に通知します（`MONITOR_OFFSITE_MAX_HOURS`、`0` で無効）。AWS への問い合わせは監視では行いません
+- **権限を分ける**: サーバーのキーは「追加」と「`kaza-love/` の一覧」だけ。読み取り・削除・上書き・バケット設定の変更はできません。
+  30日を過ぎた回は S3 のライフサイクルが消します。復元に使う読み取りの権限は別に管理し、サーバーには置きません
+- AWS CLI は公式コンテナ（`amazon/aws-cli`、版は `offsite-backup.sh` で固定）で動かすので、サーバーへのインストールは不要です。
+  キーはコンテナへ環境変数で渡し、コマンドラインやログには出しません
+- `OFFSITE_S3_BUCKET` が空なら、複製も監視も行いません
+
+#### 初回の準備（AWS）
+
+設定の雛形は `docs/backup-s3/` にあります（`BUCKET_NAME` を実際のバケット名に置き換える）。
+
+1. S3 バケットを東京リージョン（`ap-northeast-1`）に作る。「パブリックアクセスをすべてブロック」は有効のまま、
+   既定の暗号化は SSE-S3、バージョニングは不要
+2. バケットポリシーに `bucket-policy.json` を設定（TLS 以外・上書きの可能性がある書き込み・暗号化なしの書き込みを拒否）
+3. ライフサイクルに `lifecycle.json` を設定（30日で削除）
+4. IAM ユーザー（コンソールへのログインなし）を作り、`uploader-policy.json` だけを付けてアクセスキーを発行する
+5. サーバーのリポジトリ直下 `.env` に `OFFSITE_S3_BUCKET`・`OFFSITE_AWS_ACCESS_KEY_ID`・`OFFSITE_AWS_SECRET_ACCESS_KEY` を書く
+6. `sudo bash scripts/backup-db.sh` を一度実行し、`sudo bash scripts/offsite-backup.sh --latest` で S3 に回が揃ったことを確かめる
+
+#### S3 から戻すとき
+
+サーバーのキーでは読めないので、読み取りの権限を持つ手元の AWS アカウントで取り出します。
+
+```bash
+aws s3 ls s3://<バケット>/kaza-love/                     # _COMPLETE.txt がある時刻印を選ぶ
+aws s3 cp --recursive s3://<バケット>/kaza-love/<時刻印>/ ./restore/
+cd restore && awk '!/^#/ {print $1"  "$3}' _COMPLETE.txt | sha256sum -c   # 中身が送った時と同じか確かめる
+```
+
+取り出したファイルをサーバーの `backups/` に置き、下の「復元の確認」「本番へ戻す手順」と同じように使います。
 
 ### 復元の確認（月1回程度）
 

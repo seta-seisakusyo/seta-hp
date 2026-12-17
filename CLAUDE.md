@@ -177,6 +177,7 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 - `IMAGE_TAG`: 本番で使うイメージのタグ
 - `SERVER_NAME` / `OLD_SERVER_NAME`: Nginx と certbot（証明書の `-d`）のドメイン（旧ドメインは 301 リダイレクト）。旧ドメインをやめる手順は README「旧ドメインをやめるときの手順」。2027-06 以降に判断する
 - `NOTIFY_EMAIL`: 監視の通知先（fail2ban・logwatch・`monitor.sh`・certbot）。fail2ban・logwatch の設定は `setup-monitoring.sh` がこの値を差し込んで `/etc` に置く
+- `OFFSITE_S3_BUCKET` / `OFFSITE_S3_PREFIX` / `OFFSITE_AWS_REGION` / `OFFSITE_AWS_ACCESS_KEY_ID` / `OFFSITE_AWS_SECRET_ACCESS_KEY`: バックアップを S3 へ複製する（`scripts/offsite-backup.sh`、#464）。バケット未設定なら複製も監視もしない。キーは追加と一覧だけの IAM ユーザー（`docs/backup-s3/`）
 - `PROXY_SSO_SECRET`: Nginx が Designer へ `X-SSO-Auth` ヘッダーで渡す共有秘密
 - `DEV_BIND_ADDRESS` / `DEV_PORT` / `DEV_NEXTAUTH_URL`: ローカル開発用
 - `ADMIN_ALLOWED_IPS`: 管理エリア（管理ページ・管理API書込・ログイン/登録・認証API）を許可するIP/CIDR（スペース区切り、Nginx層で制限）。未設定なら制限なし。`/api/auth/session` のみ常時公開

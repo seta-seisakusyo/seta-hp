@@ -149,6 +149,10 @@ jobs:
       - name: Test upload reference check
         run: bash scripts/test-check-upload-refs.sh
 
+      # S3 への複製（上書きしない・揃った回だけ完了にする・キーを出さない）。AWS には接続しない（#464）
+      - name: Test offsite backup
+        run: bash scripts/test-offsite-backup.sh
+
       - name: Validate logrotate configuration
         run: |
           sudo apt-get install -y -qq logrotate >/dev/null

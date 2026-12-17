@@ -8,6 +8,7 @@
 # uploads_<同じ時刻>.tar.gz として固める（#464）。同じ時刻の ec_ と uploads_ が復元の組になる。
 # 商品の更新で旧画像はすぐ消えるため、DB だけ古い世代に戻すと画像が欠ける。必ず組で戻す。
 # 復元の確認は scripts/test-restore.sh、参照の点検は scripts/check-upload-refs.sh。
+# 最後に scripts/offsite-backup.sh が同じ回のファイルを S3 へ複製する（.env に OFFSITE_S3_BUCKET がある時だけ）。
 #
 # cron 設定例（毎日 4:00）:
 #   0 4 * * * cd /home/ubuntu/seta-hp && ./scripts/backup-db.sh >> /var/log/db-backup.log 2>&1
@@ -150,6 +151,14 @@ prune_backups() {
 prune_backups ec
 prune_backups designer
 prune_backups uploads tar.gz
+
+# --- サーバー外（S3）への複製 ---
+# サーバー内のバックアップは消さないので、送れなくても手元には残る。未設定なら何もしない。
+if ! BACKUP_DIR="$BACKUP_DIR" BACKUP_UPLOADS="$BACKUP_UPLOADS" BACKUP_DESIGNER="$BACKUP_DESIGNER" \
+    bash "$SCRIPT_DIR/offsite-backup.sh" "$RUN_TS"; then
+  echo "[offsite] S3 への複製に失敗（サーバー内のバックアップは残っています）" >&2
+  _fail=1
+fi
 
 echo "現在のバックアップ一覧:"
 find "$BACKUP_DIR" -maxdepth 1 -type f \( -name '*.sql.gz' -o -name 'uploads_*.tar.gz' \) -printf '%TY-%Tm-%Td %TH:%TM %10s %f\n' \
