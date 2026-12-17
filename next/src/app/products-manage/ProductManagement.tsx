@@ -9,6 +9,7 @@ import FormDialog from "@/components/manage/FormDialog";
 import ProductSleeveFields from "./ProductSleeveFields";
 import {
   emptySleeveForm,
+  sleeveRemovalIssue,
   toSleeveForm,
   toSleevePayload,
   type SleeveForm,
@@ -135,7 +136,12 @@ const ProductManagement: React.FC<ProductManagementProps> = ({ role }) => {
   const deletion = useResourceDelete<Product>(remove);
 
   const saveProduct = useCallback(
-    (form: ProductForm, id?: number) => save(toProductPayload(form), id),
+    async (form: ProductForm, id?: number) => {
+      // スリーブ名の消し忘れで、設計ツール由来の画像などを黙って消さない（#462）。入力はダイアログに残る。
+      const sleeveIssue = sleeveRemovalIssue(form.sleeve);
+      if (sleeveIssue) return { ok: false as const, message: sleeveIssue };
+      return save(toProductPayload(form), id);
+    },
     [save]
   );
   const editor = useResourceEditor<Product, ProductForm>({
