@@ -30,7 +30,7 @@ Next.js 15 (App Router) + MUI + Prisma + MySQL で構成されたフルスタッ
 ### 必要条件
 
 - Docker & Docker Compose
-- Node.js 20+（ローカル開発時）
+- Node.js 24+（ローカル開発時。版は `next/.nvmrc` が正本）
 - Yarn
 
 ### セットアップ

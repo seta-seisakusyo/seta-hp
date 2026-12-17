@@ -1,5 +1,5 @@
 # ===== ビルドステージ =====
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 RUN apk add --no-cache openssl
 WORKDIR /app
 ENV NODE_OPTIONS="--max-old-space-size=2048"
@@ -34,7 +34,7 @@ ENV NEXT_PUBLIC_GA_MEASUREMENT_ID=$NEXT_PUBLIC_GA_MEASUREMENT_ID
 RUN yarn build || (echo "yarn build failed once; retrying (#370)" && yarn build)
 
 # ===== 本番ステージ（軽量）=====
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 RUN apk add --no-cache openssl
 WORKDIR /app
 ENV NODE_ENV=production
