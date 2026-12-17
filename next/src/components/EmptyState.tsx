@@ -6,13 +6,15 @@ interface Props {
   eyebrow?: string;
   title: string;
   description: string;
+  /** 説明の下に置く操作（例: 絞り込みを外すリンク） */
+  action?: React.ReactNode;
 }
 
 /**
  * 一覧が空のときの「Coming Soon」ブロック。
  * ProductsGrid / GalleryGrid で重複していた空状態マークアップを共通化（#245）。
  */
-export default function EmptyState({ eyebrow = "Coming Soon", title, description }: Props) {
+export default function EmptyState({ eyebrow = "Coming Soon", title, description, action }: Props) {
   return (
     <Box component="section" sx={{ py: { xs: 5, md: 8 }, bgcolor: "background.alt" }}>
       <SectionContainer>
@@ -51,6 +53,7 @@ export default function EmptyState({ eyebrow = "Coming Soon", title, description
             {title}
           </Box>
           <Box sx={{ fontSize: "14px", color: "text.secondary" }}>{description}</Box>
+          {action && <Box sx={{ mt: 3 }}>{action}</Box>}
         </Box>
       </SectionContainer>
     </Box>
