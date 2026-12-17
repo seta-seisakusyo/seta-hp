@@ -46,7 +46,7 @@ LOG="$DEST/pull.log"
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$LOG"; }
 
 # ループの中で呼ぶので、標準入力（一覧）を ssh に読ませない
-rsh() { "$SSH" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "$@" < /dev/null; }
+rsh() { "$SSH" -o BatchMode=yes -o ConnectTimeout=20 -o LogLevel=ERROR "$HOST" "$@" < /dev/null; }
 
 # 二重起動を防ぐ（6時間より古いロックは前回の異常終了の残りとみなす）
 LOCK="$DEST/.pull.lock"
