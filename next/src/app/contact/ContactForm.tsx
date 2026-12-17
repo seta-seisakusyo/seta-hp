@@ -1,7 +1,12 @@
 "use client";
 
 import { validateInquiry } from "@/lib/validation";
-import { apiJson } from "@/lib/api-client";
+import {
+  appendCustomTemplate,
+  applyInquiryPrefill,
+  buildInquiryPrefill,
+  sendInquiry,
+} from "@/lib/contact-inquiry";
 import { CheckCircle, Error } from "@mui/icons-material";
 import {
   Box,
@@ -90,18 +95,14 @@ export default function ContactForm({ recaptchaEnabled }: ContactFormProps) {
   const { executeRecaptcha, loaded: recaptchaLoaded } = useReCaptcha();
   const searchParams = useSearchParams();
 
-  // URLパラメータから対象名を取得して自動入力
+  // URLパラメータの対象名を本文の書き出しに入れる。入力済みの本文は消さない（#465）
   useEffect(() => {
-    const display = searchParams.get("display");
-    const product = searchParams.get("product");
-    const target = display || product;
-
-    if (target && inquiryRef.current) {
-      // textareaへのプレーンテキスト挿入なのでHTMLエスケープは不要（送信時にサーバー側でサニタイズされる）
-      const sanitizedTarget = target.slice(0, 200);
-      inquiryRef.current.value = display
-        ? `【ギャラリー掲載ディスプレイについてのお問い合わせ】\n対象作品: ${sanitizedTarget}\n\n`
-        : `【商品購入のお問い合わせ】\n商品名: ${sanitizedTarget}\n\n`;
+    const prefill = buildInquiryPrefill({
+      display: searchParams.get("display"),
+      product: searchParams.get("product"),
+    });
+    if (prefill && inquiryRef.current) {
+      inquiryRef.current.value = applyInquiryPrefill(inquiryRef.current.value, prefill);
     }
   }, [searchParams]);
 
@@ -134,12 +135,7 @@ export default function ContactForm({ recaptchaEnabled }: ContactFormProps) {
         ? await executeRecaptcha("contact_form")
         : undefined;
 
-      const emailData = await apiJson<{ success: boolean }>("/api/email", {
-        method: "POST",
-        body: { ...formData, recaptchaToken },
-      });
-
-      if (emailData.success) {
+      if (await sendInquiry(formData, recaptchaToken)) {
         setModalContent("success");
         if (nameRef.current) nameRef.current.value = "";
         if (emailRef.current) emailRef.current.value = "";
@@ -209,9 +205,12 @@ export default function ContactForm({ recaptchaEnabled }: ContactFormProps) {
                   size="small"
                   variant="outlined"
                   onClick={() => {
-                    if (inquiryRef.current) {
-                      inquiryRef.current.value = `【カスタム対応のご相談】\n\n飾りたいカード: （例: Topps, ポケカ, 写真）\nケースの外形: （例: 96×71mm）\n枚数: （例: 縦4 × 横4）\nカードの間隔: （例: 5mm）\n外形余白: （例: 10mm）\n取り付け穴のサイズ: （例: Φ7）\n\nその他ご要望:\n`;
-                      inquiryRef.current.focus();
+                    const textarea = inquiryRef.current;
+                    if (textarea) {
+                      // 入力済みの本文（引き継いだ商品名・作品名を含む）は残し、末尾に足す（#465）
+                      textarea.value = appendCustomTemplate(textarea.value);
+                      textarea.focus();
+                      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
                       handleChange("inquiry");
                     }
                   }}

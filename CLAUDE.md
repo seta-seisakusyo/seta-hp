@@ -108,7 +108,7 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 
 | Path | Description |
 |------|-------------|
-| `/` | トップページ (Hero, Catalogue, Features, CTA)。ヒーローは見出しとリード文のみ（右側の画像は #329 で非表示、PC では見出し左・リード文右の下ぞろえ）。サイズ診断の告知（`QuizTeaserSection`）は #326 で非表示（部品は残してある） |
+| `/` | トップページ (Hero, Catalogue, Features, CTA)。ヒーローは見出しとリード文のみ（右側の画像は #329 で非表示、PC では見出し左・リード文右の下ぞろえ）。サイズ診断の告知は #326 で非表示、#471 で部品を削除（戻すときは git の履歴から） |
 | `/products` | 商品一覧（`?category=` で絞り込み） |
 | `/features` | 製品の特長（アクリル一枚・マグネット着脱、スリーブ／ローダー対応、壁掛け・卓上、価格など）。ヘッダー・フッター・トップの特長欄からリンク |
 | `/products/[id]` | 商品詳細（存在しない・非公開なら404）。紐づいた作品を「この商品を使った展示例」として表示 |
@@ -140,7 +140,7 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 ## Database Models
 
 - **User**: ユーザー (ADMIN/EDITOR/VIEWER roles, cuid ID)
-- **Product**: 商品 (名前, 価格, カテゴリ, 複数画像 Json, 在庫状況, 公開フラグ, ヒーロー画像フラグ, 外部購入URL: BASE の `purchaseUrl` / Amazon の `amazonUrl`（VARCHAR(512)、amazon.co.jp 等のドメインのみ許可）)
+- **Product**: 商品 (名前, 価格, カテゴリ, 複数画像 Json, 在庫状況, 公開フラグ, ヒーロー画像フラグ（`isHeroImage`。ヒーロー画像の非表示中は管理画面に出さず、トップも読まない。保存済みの値は残す。#471）, 外部購入URL: BASE の `purchaseUrl` / Amazon の `amazonUrl`（VARCHAR(512)、amazon.co.jp 等のドメインのみ許可）)
   - `sleeve`（JSON）: 対応スリーブ（名前・メーカー・寸法・付属枚数・「スリーブなし」選択時の値引き額）。形は `productSleeveSchema`、読み取りは `parseProductSleeve()`。設計ツールからの商品登録で設計のスリーブが送られ（未送信なら変更しない）、HP 管理画面でも編集できる。商品詳細に「対応スリーブ」欄として表示。`images`（先頭が代表）と、同じ枠に入るほかのスリーブ `alternatives`（名前・メーカー・寸法・画像）も持つ。画像・ほかの対応スリーブは設計ツールから送られ、管理画面では編集しない（保存しても残す）。スリーブの画像も参照中の画像として数えるので、未使用画像の自動削除では消えない（#331）
 - **Work**: ギャラリー作品（`/gallery` に表示）
 - **WorkProduct**: 作品とそれに使った商品の紐づけ（多対多）。管理画面の作品編集で設定し、商品詳細⇔ギャラリーの相互リンクに使う。公開側は双方とも公開中のものだけ表示

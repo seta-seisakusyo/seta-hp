@@ -6,6 +6,7 @@ import ProductsGrid from "./_components/ProductsGrid";
 import PageHero from "@/components/PageHero";
 import DarkCtaSection from "@/components/DarkCtaSection";
 import { getPrimaryProductImage } from "@/lib/types/product";
+import { applyCatalogFilter, parseCatalogFilter } from "@/lib/product-catalog";
 
 // searchParams（カテゴリ・ソート）に依存するため動的レンダリング。
 // 公開商品の取得は unstable_cache（products タグ）でキャッシュし、絞り込みはメモリ上で行う。
@@ -35,22 +36,14 @@ const getPublishedProducts = unstable_cache(
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: [CACHE_TAGS.products] }
 );
 
-async function getProducts(category?: string, sort?: string) {
-  const products = await getPublishedProducts();
-  const filtered = category ? products.filter((p) => p.category === category) : products;
-
-  if (sort === "price-asc") return [...filtered].sort((a, b) => a.price - b.price);
-  if (sort === "price-desc") return [...filtered].sort((a, b) => b.price - a.price);
-  return filtered; // 取得時点で新着順
-}
-
 interface ProductsPageProps {
-  searchParams: Promise<{ category?: string; sort?: string }>;
+  searchParams: Promise<{ category?: string | string[]; sort?: string | string[] }>;
 }
 
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
-  const { category, sort } = await searchParams;
-  const products = await getProducts(category, sort);
+  const filter = parseCatalogFilter(await searchParams);
+  // 並び順の指定がなければ取得時点の新着順
+  const { products, totalCount, state } = applyCatalogFilter(await getPublishedProducts(), filter);
 
   return (
     <Box sx={{ bgcolor: "#FFFFFF" }}>
@@ -60,11 +53,12 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
         subtitle="— Built for collectors who actually display their cards."
         statsWrap
         stats={[
-          { value: products.length, label: "Products listed" },
+          // 絞り込み中でも「掲載0件」と読めないよう、掲載数は全体の件数を出す（#466）
+          { value: totalCount, label: "Products listed" },
           { value: "100%", label: "Hand-finished" },
         ]}
       />
-      <ProductsGrid products={products} />
+      <ProductsGrid products={products} filter={filter} totalCount={totalCount} state={state} />
       <DarkCtaSection
         heading={
           <>

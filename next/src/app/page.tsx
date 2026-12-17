@@ -26,11 +26,11 @@ export default async function HomePage() {
 
   return (
     <Box sx={{ bgcolor: "#FFFFFF" }}>
-      {/* ヒーロー右側の画像は #329 で非表示。戻すときは heroImages から抽選して heroImage に渡す */}
+      {/* ヒーロー右側の画像は #329 で非表示。戻すときは getHomeProductData で isHeroImage の商品画像を取り、heroImage に渡す */}
       <HeroSection />
       <CatalogueSection products={catalogueProducts} />
       <FeaturesSection />
-      {/* サイズ診断（QuizTeaserSection）は #326 で非表示。診断機能の公開時に戻す */}
+      {/* サイズ診断の告知は #326 で非表示にし、#471 で部品を削除した。戻すときは git log -- next/src/app/_home/QuizTeaserSection.tsx */}
       <CTASection />
     </Box>
   );

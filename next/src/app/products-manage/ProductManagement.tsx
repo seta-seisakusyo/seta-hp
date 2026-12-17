@@ -19,7 +19,6 @@ import {
   CategoryAndTagsFields,
   ResourcePublishedField,
   SelectField,
-  SwitchField,
 } from "@/components/manage/ResourceFormFields";
 import { PublishedChip, ResourceNameCell } from "@/components/manage/ResourceCells";
 import ResourceTable, { type ResourceColumn } from "@/components/manage/ResourceTable";
@@ -67,7 +66,6 @@ interface ProductForm {
   images: string[];
   stock: string;
   isPublished: boolean;
-  isHeroImage: boolean;
   purchaseUrl: string;
   amazonUrl: string;
   seoKeywords: string;
@@ -86,7 +84,6 @@ const createProductForm = (): ProductForm => ({
   images: [],
   stock: STOCK_OPTIONS[0].value,
   isPublished: true,
-  isHeroImage: false,
   purchaseUrl: "",
   amazonUrl: "",
   seoKeywords: "",
@@ -104,7 +101,6 @@ const editProductForm = (product: ManagedProduct): ProductForm => ({
   images: parseProductImages(product.images),
   stock: product.stock,
   isPublished: product.isPublished,
-  isHeroImage: product.isHeroImage,
   purchaseUrl: product.purchaseUrl || "",
   amazonUrl: product.amazonUrl || "",
   seoKeywords: product.seoKeywords || "",
@@ -122,7 +118,7 @@ const toProductPayload = (form: ProductForm): ProductPayload => ({
   images: form.images.length > 0 ? form.images : null,
   stock: form.stock,
   isPublished: form.isPublished,
-  isHeroImage: form.isHeroImage,
+  // isHeroImage は送らない。トップのヒーロー画像は #329 から非表示で、送らなければ保存済みの値は変わらない（#471）
   purchaseUrl: form.purchaseUrl || null,
   amazonUrl: form.amazonUrl || null,
   seoKeywords: form.seoKeywords || null,
@@ -302,11 +298,6 @@ const ProductManagement: React.FC<ProductManagementProps> = ({ role }) => {
         <ResourcePublishedField
           checked={editor.form.isPublished}
           onChange={(isPublished) => editor.setField("isPublished", isPublished)}
-        />
-        <SwitchField
-          label="TOPヒーロー画像に使用"
-          checked={editor.form.isHeroImage}
-          onChange={(isHeroImage) => editor.setField("isHeroImage", isHeroImage)}
         />
       </FormDialog>
 
