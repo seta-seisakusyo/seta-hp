@@ -177,7 +177,6 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 - `IMAGE_TAG`: 本番で使うイメージのタグ
 - `SERVER_NAME` / `OLD_SERVER_NAME`: Nginx と certbot（証明書の `-d`）のドメイン（旧ドメインは 301 リダイレクト）。旧ドメインをやめる手順は README「旧ドメインをやめるときの手順」。2027-06 以降に判断する
 - `NOTIFY_EMAIL`: 監視の通知先（fail2ban・logwatch・`monitor.sh`・certbot）。fail2ban・logwatch の設定は `setup-monitoring.sh` がこの値を差し込んで `/etc` に置く
-- `OFFSITE_S3_BUCKET` / `OFFSITE_S3_PREFIX` / `OFFSITE_AWS_REGION` / `OFFSITE_AWS_ACCESS_KEY_ID` / `OFFSITE_AWS_SECRET_ACCESS_KEY`: バックアップを S3 へ複製する（`scripts/offsite-backup.sh`、#464）。バケット未設定なら複製も監視もしない。キーは追加と一覧だけの IAM ユーザー（`docs/backup-s3/`）
 - `PROXY_SSO_SECRET`: Nginx が Designer へ `X-SSO-Auth` ヘッダーで渡す共有秘密
 - `DEV_BIND_ADDRESS` / `DEV_PORT` / `DEV_NEXTAUTH_URL`: ローカル開発用
 - `ADMIN_ALLOWED_IPS`: 管理エリア（管理ページ・管理API書込・ログイン/登録・認証API）を許可するIP/CIDR（スペース区切り、Nginx層で制限）。未設定なら制限なし。`/api/auth/session` のみ常時公開
@@ -277,6 +276,7 @@ worktree はコード編集・レビュー・`yarn lint` / `yarn test` / `yarn b
 - Docker環境推奨（MySQL依存のため）
 - 認証が必要なページは `/login` 経由でアクセス
 - 画像アップロードは `public/uploads` に保存する。本番ではリポジトリ直下の `uploads/` をコンテナの `/app/public/uploads` にマウントし、`/uploads/` は Nginx が直接配信する
+- バックアップは本番の `scripts/backup-db.sh`（毎日 4:00、EC・Designer の DB と画像、14日保持）。サーバー外の写しは手元のパソコンが `scripts/pull-backup.sh` で取りに行く（Windows のタスクは `scripts/windows/register-pull-backup.ps1`。サーバーには外部の鍵を置かない。#464）
 - 使われていない画像は `/api/upload` の応答後に1日1回回収する（`src/lib/upload-sweeper.ts`）。商品（画像・対応スリーブ）と作品のどこからも参照されず24時間以上たったものだけ消し、参照確認に失敗したら何も消さない。実行記録は `uploads/.upload-sweep.json`（Nginx はドットファイルを配信しない）
 - ブランチ: `main`(本番) → `develop`(開発) → 作業ブランチ `{type}/{issue番号}`（例: `fix/101`, `feature/132`）
 - CI/CD（`.github/workflows/deploy_production.yml`）

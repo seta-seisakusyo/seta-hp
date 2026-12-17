@@ -23,6 +23,7 @@ CERT_MIN_DAYS="${MONITOR_CERT_MIN_DAYS:-20}"         # 証明書残日数の警�
 MONITOR_DESIGNER="${MONITOR_DESIGNER:-1}"
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 BACKUP_MAX_HOURS="${MONITOR_BACKUP_MAX_HOURS:-26}"   # 最新バックアップの許容経過時間(h)。0で無効
+PULL_MAX_HOURS="${MONITOR_PULL_MAX_HOURS:-168}"      # 手元への取り込みの許容経過時間(h)。0で無効
 MONITOR_SEND_EMAIL="${MONITOR_SEND_EMAIL:-1}"
 DESIGNER_URL="${MONITOR_DESIGNER_URL:-https://designer.kaza-love.com/}"
 DESIGNER_PROJECT_DIR="${DESIGNER_PROJECT_DIR:-$(dirname "$PROJECT_DIR")/display_design}"
@@ -186,13 +187,22 @@ if [ "$BACKUP_MAX_HOURS" != "0" ]; then
   done
 fi
 
-# --- バックアップのサーバー外への複製（S3） ---
-# offsite-backup.sh が残す状態ファイルだけを見る（AWS には問い合わせない）。S3 が未設定なら何も出ない。
-# 経過時間などの数字は回ごとに変わるので、クールダウンの判定には数字を除いた文を使う。
-if ! offsite_problems="$(BACKUP_DIR="$BACKUP_DIR" bash "$SCRIPT_DIR/offsite-backup.sh" --monitor 2>/dev/null)"; then
-  while IFS= read -r line; do
-    [ -n "$line" ] && add "$line" "$(printf '%s' "${line%% (*}" | tr -d '0-9')"
-  done <<< "$offsite_problems"
+# --- 手元のパソコンへの取り込み（pull-backup.sh） ---
+# 手元が取り込みに成功するたびに backups/.pull-status を書く。記録がなければ未導入として何もしない。
+# パソコンを数日つけないこともあるので、既定は 7 日（168 時間）。
+pull_status="$BACKUP_DIR/.pull-status"
+if [ "$PULL_MAX_HOURS" != "0" ] && [ -f "$pull_status" ]; then
+  pulled_at="$(sed -n 's/^time=\([0-9][0-9]*\)$/\1/p' "$pull_status" | head -n1)"
+  if ! [[ "$PULL_MAX_HOURS" =~ ^[0-9]+$ ]]; then
+    add "MONITOR_PULL_MAX_HOURS が数字ではない ($PULL_MAX_HOURS)"
+  elif [ -z "$pulled_at" ]; then
+    add "手元への取り込みの記録が読めない ($pull_status)"
+  else
+    pull_age_h=$(( ($(date +%s) - pulled_at) / 3600 ))
+    [ "$pull_age_h" -ge "$PULL_MAX_HOURS" ] && \
+      add "手元のパソコンへのバックアップの取り込みが ${pull_age_h} 時間前 (閾値 ${PULL_MAX_HOURS} 時間)" \
+          "手元のパソコンへのバックアップの取り込みが止まっている"
+  fi
 fi
 
 # --- ディスク ---
