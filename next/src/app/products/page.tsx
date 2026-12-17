@@ -1,5 +1,4 @@
 import { Box } from "@mui/material";
-import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { getPrismaClient } from "@/lib/db";
 import { CACHE_REVALIDATE_SECONDS, CACHE_TAGS } from "@/lib/cache-tags";
@@ -7,19 +6,13 @@ import ProductsGrid from "./_components/ProductsGrid";
 import PageHero from "@/components/PageHero";
 import DarkCtaSection from "@/components/DarkCtaSection";
 import { getPrimaryProductImage } from "@/lib/types/product";
-import { buildPageMetadata } from "@/lib/metadata";
 import { applyCatalogFilter, parseCatalogFilter } from "@/lib/product-catalog";
 
 // searchParams（カテゴリ・ソート）に依存するため動的レンダリング。
 // 公開商品の取得は unstable_cache（products タグ）でキャッシュし、絞り込みはメモリ上で行う。
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = buildPageMetadata({
-  title: "Catalogue / 商品一覧",
-  description:
-    "MLBカード・野球カードコレクター向けアクリルディスプレイの商品一覧。8枚・16枚・25枚の壁面展示モデルやオーダーメイドに対応。",
-  path: "/products",
-});
+export { metadata } from "./metadata";
 
 // 公開商品の全件取得（新着順）。商品の書き込み時に products タグで無効化される。
 const getPublishedProducts = unstable_cache(
