@@ -18,6 +18,11 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
+# 通知先（NOTIFY_EMAIL）とドメイン（SERVER_NAME）をリポジトリ直下の .env から読む（#434）
+# shellcheck source=scripts/lib/notify-config.sh
+. "$SCRIPT_DIR/lib/notify-config.sh"
+load_notify_settings "$PROJECT_DIR/.env" || exit 1
+
 # ----------------------------------
 # 1. 必要パッケージのインストール
 # ----------------------------------
@@ -37,10 +42,10 @@ install -d -m 0755 /var/log/nginx
 touch /var/log/nginx/access.log /var/log/nginx/error.log
 chmod 0640 /var/log/nginx/access.log /var/log/nginx/error.log
 
-# jail.localをコピー
+# jail.localを配置（通知先を差し込む）
 if [ -f "$PROJECT_DIR/fail2ban/jail.local" ]; then
-    cp "$PROJECT_DIR/fail2ban/jail.local" /etc/fail2ban/jail.local
-    echo "jail.local をコピーしました"
+    render_config "$PROJECT_DIR/fail2ban/jail.local" /etc/fail2ban/jail.local || exit 1
+    echo "jail.local を配置しました（通知先: $NOTIFY_EMAIL）"
 fi
 
 # nginx-404フィルターをコピー
@@ -67,8 +72,8 @@ echo ""
 echo "3. logwatch設定中..."
 
 if [ -f "$PROJECT_DIR/logwatch/logwatch.conf" ]; then
-    cp "$PROJECT_DIR/logwatch/logwatch.conf" /etc/logwatch/conf/logwatch.conf
-    echo "logwatch.conf をコピーしました"
+    render_config "$PROJECT_DIR/logwatch/logwatch.conf" /etc/logwatch/conf/logwatch.conf || exit 1
+    echo "logwatch.conf を配置しました（通知先: $NOTIFY_EMAIL）"
 fi
 
 # ----------------------------------
