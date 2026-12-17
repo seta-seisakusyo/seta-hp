@@ -18,6 +18,10 @@ export function useImageUpload({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // アップロード中に親の値（並べ替え・削除・投稿後の初期化）が変わることがあるため、
+  // 完了時は選択した時点ではなく最新の描画の onUploaded を呼ぶ（#461）。
+  const onUploadedRef = useRef(onUploaded);
+  onUploadedRef.current = onUploaded;
 
   const handleFileSelect = async (event: ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(event.target.files ?? []);
@@ -53,7 +57,7 @@ export function useImageUpload({
       }
 
       if (uploadedUrls.length > 0) {
-        onUploaded(uploadedUrls);
+        onUploadedRef.current(uploadedUrls);
       }
       setError(nextError);
     } finally {
