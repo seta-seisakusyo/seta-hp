@@ -555,6 +555,7 @@ Designerが別パスの場合は `DESIGNER_PROJECT_DIR`、`DESIGNER_ENV_FILE`、
   30日を過ぎた回は S3 のライフサイクルが消します。復元に使う読み取りの権限は別に管理し、サーバーには置きません
 - AWS CLI は公式コンテナ（`amazon/aws-cli`、版は `offsite-backup.sh` で固定）で動かすので、サーバーへのインストールは不要です。
   キーはコンテナへ環境変数で渡し、コマンドラインやログには出しません
+- 1ファイルは 5GB まで（1回の put-object の上限。今は合計 100MB 未満）。超えると毎回失敗として通知されるので、その時は分割アップロードに変える
 - `OFFSITE_S3_BUCKET` が空なら、複製も監視も行いません
 
 #### 初回の準備（AWS）
@@ -574,7 +575,7 @@ Designerが別パスの場合は `DESIGNER_PROJECT_DIR`、`DESIGNER_ENV_FILE`、
 サーバーのキーでは読めないので、読み取りの権限を持つ手元の AWS アカウントで取り出します。
 
 ```bash
-aws s3 ls s3://<バケット>/kaza-love/                     # _COMPLETE.txt がある時刻印を選ぶ
+aws s3 ls --recursive s3://<バケット>/kaza-love/ | grep _COMPLETE.txt   # 完了した回の時刻印を選ぶ
 aws s3 cp --recursive s3://<バケット>/kaza-love/<時刻印>/ ./restore/
 cd restore && awk '!/^#/ {print $1"  "$3}' _COMPLETE.txt | sha256sum -c   # 中身が送った時と同じか確かめる
 ```

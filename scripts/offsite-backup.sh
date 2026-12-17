@@ -189,6 +189,11 @@ upload_run() {
 monitor_check() {
   [ -n "$BUCKET" ] || return 0
   [ "$MAX_HOURS" != "0" ] || return 0
+  # 数字でない閾値で比較が失敗し、通知が黙って止まらないようにする
+  if ! [[ "$MAX_HOURS" =~ ^[0-9]+$ ]]; then
+    echo "MONITOR_OFFSITE_MAX_HOURS が不正です: '$MAX_HOURS'"
+    return 1
+  fi
   if [ ! -f "$STATUS_FILE" ]; then
     echo "S3 への転送記録がない ($STATUS_FILE)"
     return 1

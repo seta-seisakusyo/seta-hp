@@ -181,6 +181,8 @@ run --monitor; rc=$?
 check "最後に送れたのが 26 時間より前なら通知" '[ "$rc" -eq 1 ] && grep -q "27 時間前" "$TMP/case/out"'
 MONITOR_OFFSITE_MAX_HOURS=0 run --monitor; rc=$?
 check "MONITOR_OFFSITE_MAX_HOURS=0 なら監視しない" '[ "$rc" -eq 0 ]'
+MONITOR_OFFSITE_MAX_HOURS=abc run --monitor; rc=$?
+check "閾値が数字でなければ黙らずに通知" '[ "$rc" -eq 1 ] && grep -q "MONITOR_OFFSITE_MAX_HOURS が不正" "$TMP/case/out"'
 
 # 8. 設定の検証
 setup; configure
