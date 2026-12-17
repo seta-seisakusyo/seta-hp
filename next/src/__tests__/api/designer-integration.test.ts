@@ -197,6 +197,24 @@ describe("設計ツール連携: 失敗時の画像の後片付け", () => {
     expect(removedNew()).toBe(false);
   });
 
+  it("保存後に応答の生成で例外が起きても、新しい画像を消さない（新規・更新）", async () => {
+    // 保存結果の読み出しで例外を起こし、summaryResponse を失敗させる。
+    const brokenResult = () => ({ get id(): number { throw new Error("response failed"); }, isPublished: false });
+    for (const existing of [null, { id: 40, images: ["/uploads/old.webp"] }]) {
+      vi.clearAllMocks();
+      let sequence = 0;
+      mocks.save.mockImplementation(async () => ({ url: `/uploads/new-${(sequence += 1)}.webp` }));
+      mocks.product.findUnique.mockResolvedValue(existing);
+      mocks.product.create.mockResolvedValue(brokenResult());
+      mocks.product.update.mockResolvedValue(brokenResult());
+      const response = await POST(post({ ...payload, sleeve: sleeveWithImage }, { images: 1, sleeveImages: 1 }));
+      expect(response.status).toBe(500);
+      expect(existing ? mocks.product.update : mocks.product.create).toHaveBeenCalledOnce();
+      expect(removedNew()).toBe(false);
+      expect(cleanedNew()).toBe(false);
+    }
+  });
+
   it("更新後に旧画像の後片付けが失敗しても、新しい画像は消さずに 200 を返す", async () => {
     mocks.product.findUnique.mockResolvedValue({ id: 40, images: ["/uploads/old.webp"] });
     mocks.cleanup.mockRejectedValue(new Error("unlink failed"));

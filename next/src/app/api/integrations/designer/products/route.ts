@@ -189,6 +189,9 @@ export async function POST(req: NextRequest) {
       await deleteUnusedUploadedFiles(prisma, written);
       throw error;
     }
+    // ここから先は DB が新しい画像を指している。後処理や応答の生成で例外が起きて外側の catch に
+    // 入っても新しい画像を消さないよう、削除候補を空にする（#459）。
+    savedUrls.length = 0;
 
     await afterCommit(async () => {
       // 差し替えで使われなくなった旧画像(商品画像・スリーブ画像)を消す。
