@@ -112,4 +112,15 @@ services:
     volumes:
       - ./certbot/conf:/etc/letsencrypt
       - ./certbot/www:/var/www/certbot
-    command: certonly --webroot --webroot-path=/var/www/certbot --email k_ryuji@setaseisakusyo.com --agree-tos --no-eff-email --cert-name kaza-love.com --keep-until-expiring -d kaza-love.com -d www.kaza-love.com -d setaseisakusyo.com -d www.setaseisakusyo.com -d designer.kaza-love.com
+    # デプロイのたびに `run --rm certbot`（この command）が実行される。--keep-until-expiring なので
+    # ドメインの組が変わらない限り再発行しない。ドメインは nginx と同じ SERVER_NAME / OLD_SERVER_NAME
+    # （同じ既定値）から組み立てるので、片方だけ直して証明書と Nginx がずれることはない（#434）。
+    # 旧ドメインをやめるときは README「旧ドメインをやめるときの手順」に従う。
+    # --email は ACME アカウント作成時にだけ使われる（既存アカウントでは無視される）。
+    command: >-
+      certonly --webroot --webroot-path=/var/www/certbot
+      --email ${NOTIFY_EMAIL:-k_ryuji@setaseisakusyo.com} --agree-tos --no-eff-email
+      --cert-name ${SERVER_NAME:-kaza-love.com} --keep-until-expiring
+      -d ${SERVER_NAME:-kaza-love.com} -d www.${SERVER_NAME:-kaza-love.com}
+      -d ${OLD_SERVER_NAME:-setaseisakusyo.com} -d www.${OLD_SERVER_NAME:-setaseisakusyo.com}
+      -d designer.${SERVER_NAME:-kaza-love.com}

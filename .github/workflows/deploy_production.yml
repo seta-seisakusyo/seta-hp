@@ -141,6 +141,10 @@ jobs:
       - name: Test old image cleanup
         run: bash scripts/test-cleanup-images.sh
 
+      # 通知先の差し込みと、certbot が従来と同じドメインの組を要求すること（#434）
+      - name: Test notification and certificate settings
+        run: bash scripts/test-notify-config.sh
+
       - name: Validate logrotate configuration
         run: |
           sudo apt-get install -y -qq logrotate >/dev/null

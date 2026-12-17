@@ -24,6 +24,7 @@ Next.js 15 (App Router) + MUI + Prisma + MySQL で構成されたフルスタッ
 - [セキュリティ](#セキュリティ)
 - [本番デプロイ](#本番デプロイ)
 - [運用スクリプト](#運用スクリプト)
+- [旧ドメインをやめるときの手順](#旧ドメインをやめるときの手順)
 
 ## クイックスタート
 
@@ -114,7 +115,8 @@ Docker Composeが展開する値はルートの `.env.example` を `.env` に、
 | `MYSQL_ROOT_PASSWORD` / `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` | MySQL設定 |
 | `DEV_BIND_ADDRESS` / `DEV_PORT` / `DEV_NEXTAUTH_URL` | ローカルDocker開発環境の待受アドレス・ポート・認証URL |
 | `NEXTAUTH_URL` | ComposeからNext.jsへ渡す公開URL |
-| `SERVER_NAME` / `OLD_SERVER_NAME` | 現行・旧ドメイン |
+| `SERVER_NAME` / `OLD_SERVER_NAME` | 現行・旧ドメイン。Nginx と certbot（証明書のドメイン）の両方がここから組み立てる |
+| `NOTIFY_EMAIL` | 監視の通知先（fail2ban・logwatch・`monitor.sh`・certbot のアカウント）。旧ドメインのアドレスにしない |
 | `PROXY_SSO_SECRET` | Designer SSOの共有秘密 |
 | `ADMIN_ALLOWED_IPS` | 管理領域を許可するIP/CIDR（スペース区切り） |
 
@@ -507,6 +509,53 @@ SSL更新は1日2回動かします（Let's Encryptが実際に更新するの�
 検出して警告します。
 
 Designerが別パスの場合は `DESIGNER_PROJECT_DIR`、`DESIGNER_ENV_FILE`、`DESIGNER_COMPOSE_FILE` で指定できます。意図的に対象外にする場合だけ、バックアップは `BACKUP_DESIGNER=0`、監視は `MONITOR_DESIGNER=0` を設定します。監視動作だけを確認するときは `MONITOR_SEND_EMAIL=0` で通知を抑止できます。
+
+### 通知先メールアドレス
+
+監視の通知先はリポジトリ直下 `.env` の `NOTIFY_EMAIL` 1か所で決めます（#434）。
+
+- fail2ban（`fail2ban/jail.local`）と logwatch（`logwatch/logwatch.conf`）は `__NOTIFY_EMAIL__` / `__SERVER_NAME__` を
+  `setup-monitoring.sh` が置き換えて `/etc` に配置します。`NOTIFY_EMAIL` が未設定なら途中で止まります。
+  通知先を変えたら `sudo bash scripts/setup-monitoring.sh` を再実行してください（デプロイは設定ファイルを同期するだけです）
+- `monitor.sh` は `MONITOR_ALERT_TO` → `NOTIFY_EMAIL` → `CONTACT_TO_EMAIL` → `SMTP_USER` の順に宛先を決めます
+- certbot の `--email` にも使います（ACME アカウントを新しく作るときだけ使われます）
+
+## 旧ドメインをやめるときの手順
+
+`setaseisakusyo.com` は 2026-06 から `kaza-love.com` へ 301 リダイレクトしています。Google はサイト移転後の
+リダイレクトを1年以上残すよう推奨しているため、止めるのは **2027-06 以降**に判断します。
+**ドメインの保有（DNS・メール）とリダイレクトの停止は別に判断します。** リダイレクトだけを止めても、
+ドメインを手放さなければ旧ドメインのメールは届き続けます。
+
+旧ドメインが残っている場所:
+
+| 場所 | 内容 |
+|------|------|
+| `docker-compose.yml` の certbot | 証明書の `-d`（`OLD_SERVER_NAME` から組み立て） |
+| `nginx/default.conf.template`・`nginx/docker-entrypoint.sh` | `server_name` の旧ドメイン（301 リダイレクト） |
+| `docker-compose.yml` の nginx・`.env.example` | `OLD_SERVER_NAME` の既定値 |
+| `next/next.config.ts`（CSP の `img-src`・`images.remotePatterns`）・`next/src/lib/images.ts` | 旧ドメインの画像 URL の許可 |
+| `scripts/test-notify-config.sh` | certbot が要求するドメインの期待値 |
+| Google Search Console | 旧ドメインのプロパティ（アドレス変更の設定） |
+
+**1つの証明書が両方のドメインを含んでいる**ため、旧ドメインの DNS を先に止めると証明書の更新が
+丸ごと失敗し、`kaza-love.com` と Designer も期限切れになります。必ず次の順で進めます。
+
+1. **事前確認**
+   - `NOTIFY_EMAIL` が旧ドメインのアドレスでないこと（`grep NOTIFY_EMAIL .env`）
+   - DB に旧ドメインの画像 URL が残っていないこと（商品の `images`・`sleeve`、作品の `image` を `LIKE '%setaseisakusyo%'` で数える。2026-12-17 時点で 0 件）
+   - Search Console で旧ドメインへの流入が十分に減っていること
+2. **証明書から旧ドメインを外す**（DNS を止める前に行う）
+   - `docker-compose.yml` の certbot から旧ドメインの `-d` 2つを消し、`scripts/test-notify-config.sh` の期待値を合わせる
+   - サーバーで `docker compose -f docker-compose.yml --profile certbot run --rm certbot certonly --webroot -w /var/www/certbot --cert-name kaza-love.com -d kaza-love.com -d www.kaza-love.com -d designer.kaza-love.com --dry-run` が成功することを確認する
+   - `--dry-run` を外して実行し、`docker compose -f docker-compose.yml exec nginx nginx -s reload` で読み込み直す
+   - `bash scripts/renew-ssl.sh` と `certbot renew --dry-run` が成功することを確認する
+3. **Nginx・アプリから旧ドメインを外す**（1つの PR で）
+   - Nginx の `server_name` から `${OLD_SERVER_NAME}` を外し、`OLD_SERVER_NAME` の既定値と `.env.example` の行を消す
+   - `next.config.ts` と `images.ts` の旧ドメインを消す（1. で DB に残っていないことを確認済みの場合のみ）
+4. **DNS・Search Console**
+   - 旧ドメインの Web 用レコード（A / AAAA）を止める。メールを使い続けるなら MX などは残す
+   - Search Console の旧プロパティは、新ドメインへの評価の引き継ぎが落ち着いてから削除する
 
 ## 事業者情報
 
