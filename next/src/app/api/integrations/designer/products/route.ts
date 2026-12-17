@@ -90,10 +90,29 @@ async function parseRequest(req: NextRequest): Promise<ParsedRequest | NextRespo
 }
 
 /**
+ * DB に書いた後の後片付け（旧画像の削除・キャッシュの無効化）。
+ * 商品はもう保存済みなので、ここで失敗しても新しい画像は消さず、登録は成功として返す（#459）。
+ * キャッシュが古いまま残っても、次の更新か再検証で直る。画像を消すと公開中の商品が壊れて戻せない。
+ */
+async function afterCommit(task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch (error) {
+    console.error("設計連携の商品登録: 保存後の後処理に失敗（商品は保存済み）:", error);
+  }
+}
+
+/**
  * 設計1件につき商品1件を作成または更新する（designerDesignId で照合）。
  * - 新規は必ず非公開で作る。公開は HP の管理画面で内容を確かめてから人が行う
  * - 更新では公開状態を変えない（公開後に設計ツールから更新しても非公開に戻さない）
  * - 画像を送った場合だけ差し替え、使われなくなった旧画像を消す
+ *
+ * 失敗したときの画像の扱いは段階で変える（#459）。
+ * - DB に書く前: 保存した画像はどこからも参照されないので、その場で消す
+ * - DB への書き込み: 書けたか分からないことがあるので、DB で参照を確かめ、参照されていないものだけ消す
+ *   （確かめられなければ残し、未使用画像の自動回収に任せる）
+ * - DB に書いた後: 新しい画像は消さない（afterCommit）
  */
 export async function POST(req: NextRequest) {
   const denied = verifyDesignerRequest(req);
@@ -146,34 +165,42 @@ export async function POST(req: NextRequest) {
       sleeve: toSleeveData(sleeve, existing?.sleeve),
     };
 
-    if (existing) {
-      const updated = await prisma.product.update({
-        where: { id: existing.id },
-        data: { ...data, ...(productImageUrls.length > 0 ? { images: productImageUrls } : {}) },
-        select: productSummary,
-      });
+    let saved: { id: number; isPublished: boolean };
+    try {
+      saved = existing
+        ? await prisma.product.update({
+          where: { id: existing.id },
+          data: { ...data, ...(productImageUrls.length > 0 ? { images: productImageUrls } : {}) },
+          select: productSummary,
+        })
+        : await prisma.product.create({
+          data: {
+            ...data,
+            designerDesignId: input.designerDesignId,
+            images: productImageUrls.length > 0 ? productImageUrls : Prisma.JsonNull,
+            isPublished: false,
+            isHeroImage: false,
+          },
+          select: productSummary,
+        });
+    } catch (error) {
+      // 書けたかどうかが分からない場合に備え、参照されていない画像だけを消す。
+      const written = savedUrls.splice(0);
+      await deleteUnusedUploadedFiles(prisma, written);
+      throw error;
+    }
+
+    await afterCommit(async () => {
       // 差し替えで使われなくなった旧画像(商品画像・スリーブ画像)を消す。
-      if (productImageUrls.length > 0 || input.sleeve !== undefined) {
+      if (existing && (productImageUrls.length > 0 || input.sleeve !== undefined)) {
         await deleteUnusedUploadedFiles(prisma, collectImageUrls(existing));
       }
       revalidateProductPages();
-      return summaryResponse(updated, false);
-    }
-
-    const created = await prisma.product.create({
-      data: {
-        ...data,
-        designerDesignId: input.designerDesignId,
-        images: productImageUrls.length > 0 ? productImageUrls : Prisma.JsonNull,
-        isPublished: false,
-        isHeroImage: false,
-      },
-      select: productSummary,
     });
-    revalidateProductPages();
-    return summaryResponse(created, true, 201);
+    return existing ? summaryResponse(saved, false) : summaryResponse(saved, true, 201);
   } catch (error) {
-    // DB に書けなかった画像は誰からも参照されないので、その場で消す。
+    // DB に書く前の失敗: 保存した画像は誰からも参照されないので、その場で消す。
+    // （書き込みの失敗は上で参照を確かめて片付け、savedUrls を空にしてある）
     await removeSavedUploads(savedUrls);
     if (error instanceof SleeveImageRefError) return badRequestResponse(error.message);
     return handleApiError(error, {
