@@ -139,12 +139,71 @@ describe("設計ツール連携: 登録", () => {
     expect(mocks.product.create).not.toHaveBeenCalled();
   });
 
-  it("DB への保存に失敗したら、書き込んだ画像を消す", async () => {
-    mocks.product.create.mockRejectedValue(new Error("db down"));
+});
+
+// 失敗の段階で画像の扱いを変える（#459）。DB に書いた後は新しい画像を消さない。
+describe("設計ツール連携: 失敗時の画像の後片付け", () => {
+  const sleeveWithImage = { name: "フルプロテクトスリーブ", images: ["file:0"] };
+  const newUrls = ["/uploads/new-1.webp", "/uploads/new-2.webp"];
+  const removedNew = () => mocks.remove.mock.calls.some(([urls]) => newUrls.some((url) => urls.includes(url)));
+  const cleanedNew = () => mocks.cleanup.mock.calls.some(([, urls]) => newUrls.some((url) => urls.includes(url)));
+
+  beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const response = await POST(post(payload));
+  });
+
+  it("DB に書く前の失敗（既存商品の照合）は、保存した画像をその場で消す", async () => {
+    mocks.product.findUnique.mockRejectedValue(new Error("db down"));
+    const response = await POST(post({ ...payload, sleeve: sleeveWithImage }, { images: 1, sleeveImages: 1 }));
     expect(response.status).toBe(500);
-    expect(mocks.remove).toHaveBeenCalledWith(["/uploads/new-1.webp"]);
+    expect(mocks.remove).toHaveBeenCalledWith(newUrls);
+    expect(mocks.cleanup).not.toHaveBeenCalled();
+  });
+
+  it("作成・更新に失敗したら、参照を確かめる後片付けに新しい画像を渡し、無条件には消さない", async () => {
+    for (const existing of [null, { id: 40, images: ["/uploads/old.webp"] }]) {
+      vi.clearAllMocks();
+      let sequence = 0;
+      mocks.save.mockImplementation(async () => ({ url: `/uploads/new-${(sequence += 1)}.webp` }));
+      mocks.product.findUnique.mockResolvedValue(existing);
+      mocks.product.create.mockRejectedValue(new Error("connection lost"));
+      mocks.product.update.mockRejectedValue(new Error("connection lost"));
+      const response = await POST(post({ ...payload, sleeve: sleeveWithImage }, { images: 1, sleeveImages: 1 }));
+      expect(response.status).toBe(500);
+      expect(mocks.cleanup).toHaveBeenCalledExactlyOnceWith(expect.anything(), newUrls);
+      expect(removedNew()).toBe(false);
+      expect(mocks.revalidate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("作成後にキャッシュの無効化が失敗しても、新しい商品画像・スリーブ画像を消さずに 201 を返す", async () => {
+    mocks.revalidate.mockImplementation(() => { throw new Error("revalidate failed"); });
+    const response = await POST(post({ ...payload, sleeve: sleeveWithImage }, { images: 1, sleeveImages: 1 }));
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({ id: 40, created: true });
+    expect(mocks.product.create).toHaveBeenCalledOnce();
+    expect(removedNew()).toBe(false);
+    expect(cleanedNew()).toBe(false);
+  });
+
+  it("更新後にキャッシュの無効化が失敗しても、旧画像だけを後片付けに渡し、新しい画像は消さずに 200 を返す", async () => {
+    mocks.product.findUnique.mockResolvedValue({
+      id: 40, images: ["/uploads/old.webp"], sleeve: { name: "旧", images: ["/uploads/old-sleeve.webp"] },
+    });
+    mocks.revalidate.mockImplementation(() => { throw new Error("revalidate failed"); });
+    const response = await POST(post({ ...payload, sleeve: sleeveWithImage }, { images: 1, sleeveImages: 1 }));
+    expect(response.status).toBe(200);
+    expect(mocks.cleanup).toHaveBeenCalledExactlyOnceWith(expect.anything(), ["/uploads/old.webp", "/uploads/old-sleeve.webp"]);
+    expect(removedNew()).toBe(false);
+  });
+
+  it("更新後に旧画像の後片付けが失敗しても、新しい画像は消さずに 200 を返す", async () => {
+    mocks.product.findUnique.mockResolvedValue({ id: 40, images: ["/uploads/old.webp"] });
+    mocks.cleanup.mockRejectedValue(new Error("unlink failed"));
+    const response = await POST(post(payload));
+    expect(response.status).toBe(200);
+    expect(mocks.product.update).toHaveBeenCalledOnce();
+    expect(removedNew()).toBe(false);
   });
 });
 
