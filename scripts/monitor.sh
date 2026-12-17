@@ -186,6 +186,15 @@ if [ "$BACKUP_MAX_HOURS" != "0" ]; then
   done
 fi
 
+# --- バックアップのサーバー外への複製（S3） ---
+# offsite-backup.sh が残す状態ファイルだけを見る（AWS には問い合わせない）。S3 が未設定なら何も出ない。
+# 経過時間などの数字は回ごとに変わるので、クールダウンの判定には数字を除いた文を使う。
+if ! offsite_problems="$(BACKUP_DIR="$BACKUP_DIR" bash "$SCRIPT_DIR/offsite-backup.sh" --monitor 2>/dev/null)"; then
+  while IFS= read -r line; do
+    [ -n "$line" ] && add "$line" "$(printf '%s' "${line%% (*}" | tr -d '0-9')"
+  done <<< "$offsite_problems"
+fi
+
 # --- ディスク ---
 disk="$(df / | awk 'NR==2{gsub("%","",$5); print $5}')"
 [ "${disk:-0}" -ge "$DISK_THRESHOLD" ] && add "ディスク使用率 ${disk}% (閾値 ${DISK_THRESHOLD}%)"
