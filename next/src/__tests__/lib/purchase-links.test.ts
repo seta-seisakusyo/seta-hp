@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AMAZON_URL_MAX, ProductUpdateSchema } from "@/lib/validation";
 import { getPurchaseLinks } from "@/lib/types/product";
 
-const parseAmazonUrl = (amazonUrl: unknown) => ProductUpdateSchema.safeParse({ id: 1, amazonUrl });
+const parseAmazonUrl = (amazonUrl: unknown) => ProductUpdateSchema.safeParse({ id: 1, expectedUpdatedAt: "2026-12-17T03:00:00.000Z", amazonUrl });
 
 describe("amazonUrl の検証", () => {
   it.each([

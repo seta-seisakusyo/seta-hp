@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  product: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+  product: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
   work: { create: vi.fn(), update: vi.fn() },
   news: { create: vi.fn(), update: vi.fn() },
 }));
@@ -14,7 +14,13 @@ import { POST as createProduct, PUT as updateProduct } from "@/app/api/products/
 import { POST as createWork, PUT as updateWork } from "@/app/api/works/route";
 import { POST as createNews, PUT as updateNews } from "@/app/api/news/route";
 const request = (body: unknown) => new NextRequest("http://localhost/api/resource", { method: "POST", body: JSON.stringify(body) });
-beforeEach(() => vi.clearAllMocks());
+// 商品の更新は編集開始時点の版を送り、版を条件に updateMany する（#460）。
+const VERSION = "2026-12-17T03:00:00.000Z";
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.product.findUnique.mockResolvedValue({ images: null, sleeve: null, updatedAt: new Date(VERSION) });
+  mocks.product.updateMany.mockResolvedValue({ count: 1 });
+});
 const resources = [
   { create: createProduct, update: updateProduct, model: mocks.product, field: "name", base: { description: "説明", price: 100, category: "card-display" } },
   { create: createWork, update: updateWork, model: mocks.work, field: "title", base: { description: "説明", category: "laser" } },
@@ -25,7 +31,7 @@ for (const resource of resources) {
     it("変換後のVARCHAR超過を作成・更新ともDB到達前に400にする", async () => {
       const body = { ...resource.base, [resource.field]: "<".repeat(50) };
       expect((await resource.create(request(body))).status).toBe(400);
-      expect((await resource.update(request({ ...body, id: 1 }))).status).toBe(400);
+      expect((await resource.update(request({ ...body, id: 1, expectedUpdatedAt: VERSION }))).status).toBe(400);
       expect(resource.model.create).not.toHaveBeenCalled();
       expect(resource.model.update).not.toHaveBeenCalled();
     });
@@ -37,23 +43,23 @@ for (const resource of resources) {
   });
 }
 it.each([{ price: 2147483648 }, { tags: "a".repeat(192) }, { tags: ["<".repeat(48)] }, { id: 2147483648 }])("DB境界を超える更新を拒否する: %j", async (fields) => {
-  expect((await updateProduct(request({ id: 1, ...fields }))).status).toBe(400);
-  expect(mocks.product.update).not.toHaveBeenCalled();
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, ...fields }))).status).toBe(400);
+  expect(mocks.product.updateMany).not.toHaveBeenCalled();
 });
 it("部分更新では未送信項目を変更せず、URL・タグの明示クリアを保持する", async () => {
-  expect((await updateProduct(request({ id: 1, purchaseUrl: "", tags: [] }))).status).toBe(200);
-  expect(mocks.product.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: undefined, purchaseUrl: null, tags: "" }) }));
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, purchaseUrl: "", tags: [] }))).status).toBe(200);
+  expect(mocks.product.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: undefined, purchaseUrl: null, tags: "" }) }));
 });
 it("Amazon URL を作成時に保存し、更新時に空文字で明示クリアできる", async () => {
   const amazonUrl = "https://www.amazon.co.jp/dp/B0TEST1234";
   expect((await createProduct(request({ ...resources[0].base, name: "商品", amazonUrl }))).status).toBe(200);
   expect(mocks.product.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amazonUrl }) }));
-  expect((await updateProduct(request({ id: 1, amazonUrl: "" }))).status).toBe(200);
-  expect(mocks.product.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amazonUrl: null }) }));
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, amazonUrl: "" }))).status).toBe(200);
+  expect(mocks.product.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amazonUrl: null }) }));
 });
 it("Amazon 以外のURLを Amazon URL に入れると DB 到達前に400にする", async () => {
-  expect((await updateProduct(request({ id: 1, amazonUrl: "https://example.thebase.in/items/1" }))).status).toBe(400);
-  expect(mocks.product.update).not.toHaveBeenCalled();
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, amazonUrl: "https://example.thebase.in/items/1" }))).status).toBe(400);
+  expect(mocks.product.updateMany).not.toHaveBeenCalled();
 });
 it("対応スリーブを保存し、null で登録を消せる", async () => {
   const sleeve = { name: "フルプロテクトスリーブ", maker: "", widthMm: 71, heightMm: 96, thicknessMm: 3, count: 8, discount: 880 };
@@ -62,18 +68,17 @@ it("対応スリーブを保存し、null で登録を消せる", async () => {
     data: expect.objectContaining({ sleeve: { ...sleeve, maker: null, images: [], alternatives: [] } }),
   }));
   // スリーブを変える更新は、旧スリーブ画像の後片付けのため旧値を読む。
-  mocks.product.findUnique.mockResolvedValue({ images: null, sleeve: null });
-  expect((await updateProduct(request({ id: 1, sleeve: null }))).status).toBe(200);
-  expect(mocks.product.update.mock.calls[0][0].data.sleeve).toBe(Prisma.JsonNull);
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, sleeve: null }))).status).toBe(200);
+  expect(mocks.product.updateMany.mock.calls[0][0].data.sleeve).toBe(Prisma.JsonNull);
 });
 it("管理画面からは未保存の画像(file:番号)を指すスリーブを受け付けない", async () => {
-  const response = await updateProduct(request({ id: 1, sleeve: { name: "S", images: ["file:0"] } }));
+  const response = await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, sleeve: { name: "S", images: ["file:0"] } }));
   expect(response.status).toBe(400);
-  expect(mocks.product.update).not.toHaveBeenCalled();
+  expect(mocks.product.updateMany).not.toHaveBeenCalled();
 });
 it("対応スリーブの名前がない・値引き額が負の値は DB 到達前に400にする", async () => {
-  expect((await updateProduct(request({ id: 1, sleeve: { name: "" } }))).status).toBe(400);
-  expect((await updateProduct(request({ id: 1, sleeve: { name: "S", discount: -1 } }))).status).toBe(400);
-  expect((await updateProduct(request({ id: 1, sleeve: { name: "S", widthMm: "abc" } }))).status).toBe(400);
-  expect(mocks.product.update).not.toHaveBeenCalled();
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, sleeve: { name: "" } }))).status).toBe(400);
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, sleeve: { name: "S", discount: -1 } }))).status).toBe(400);
+  expect((await updateProduct(request({ id: 1, expectedUpdatedAt: VERSION, sleeve: { name: "S", widthMm: "abc" } }))).status).toBe(400);
+  expect(mocks.product.updateMany).not.toHaveBeenCalled();
 });

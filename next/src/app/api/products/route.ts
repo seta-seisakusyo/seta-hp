@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPrismaClient } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { badRequestResponse, notFoundResponse, successResponse } from "@/lib/api-response";
+import {
+  badRequestResponse,
+  conflictResponse,
+  notFoundResponse,
+  successResponse,
+} from "@/lib/api-response";
 import {
   handleApiError,
   isErrorResponse,
@@ -46,6 +51,8 @@ export async function GET(req: NextRequest) {
           sleeve: true,
           designerDesignId: true,
           designerUrl: true,
+          // 管理画面の編集で、取得した時点の版として送り返す（#460）
+          updatedAt: true,
         },
         orderBy: { createdAt: "desc" },
         take: limit,
@@ -115,7 +122,17 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// 商品更新
+const UPDATE_CONFLICT_MESSAGE =
+  "この商品は、編集を始めた後にほかの画面または設計ツールで更新されています。" +
+  "上書きを防ぐため保存していません（入力内容はそのまま残っています）。" +
+  "一覧を最新の内容に更新したので、必要な入力を控えてからダイアログを閉じ、開き直して編集してください。";
+
+/**
+ * 商品更新。
+ * 編集を始めた時点の更新日時（expectedUpdatedAt）と DB が一致するときだけ更新する（#460）。
+ * 一致しなければ、別タブや設計ツールでの変更を古いフォームで巻き戻さないよう 409 で止め、
+ * 画像の後片付けもしない（古いフォームの画像を「使われなくなった」と判断して消さないため）。
+ */
 export async function PUT(req: NextRequest) {
   try {
     const parsed = await parseEditorJson(req, ProductUpdateSchema);
@@ -123,6 +140,7 @@ export async function PUT(req: NextRequest) {
     const prisma = getPrismaClient();
     const {
       id,
+      expectedUpdatedAt,
       name,
       description,
       price,
@@ -143,18 +161,21 @@ export async function PUT(req: NextRequest) {
       return badRequestResponse("スリーブの画像はアップロードしてから指定してください");
     }
 
-    // 画像か対応スリーブを変えるときだけ旧値を取得する(使われなくなった画像の後片付け用)。
-    // 対象なしの更新は Prisma P2025 で404にする。
-    const touchesImages = images !== undefined || sleeve !== undefined;
-    const existing = touchesImages
-      ? await prisma.product.findUnique({ where: { id }, select: { images: true, sleeve: true } })
-      : null;
-    if (touchesImages && !existing) {
+    // 版の確認と、使われなくなった画像の後片付けのために旧値を読む。
+    const existing = await prisma.product.findUnique({
+      where: { id },
+      select: { images: true, sleeve: true, updatedAt: true },
+    });
+    if (!existing) {
       return notFoundResponse("指定された商品が見つかりません");
     }
+    if (existing.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      return conflictResponse(UPDATE_CONFLICT_MESSAGE);
+    }
 
-    await prisma.product.update({
-      where: { id },
+    // 読んでから書くまでの間の更新も見逃さないよう、版を更新の条件にも入れる。
+    const { count } = await prisma.product.updateMany({
+      where: { id, updatedAt: existing.updatedAt },
       data: {
         name,
         description,
@@ -169,12 +190,14 @@ export async function PUT(req: NextRequest) {
         amazonUrl,
         seoKeywords,
         metaDescription,
-        sleeve: toSleeveData(sleeve, existing?.sleeve),
+        sleeve: toSleeveData(sleeve, existing.sleeve),
       },
-      select: { id: true },
     });
+    if (count === 0) {
+      return conflictResponse(UPDATE_CONFLICT_MESSAGE);
+    }
 
-    if (existing) {
+    if (images !== undefined || sleeve !== undefined) {
       await deleteUnusedUploadedFiles(prisma, collectImageUrls(existing));
     }
 

@@ -99,6 +99,21 @@ it("初回の読み込みと再取得を区別し、再取得中も行を残す"
   expect(list.refreshing).toBe(false); expect(list.items).toEqual([{ id: 2 }]);
 });
 
+it("保存が 409（編集中にほかで更新された）なら理由を返し、一覧だけを最新にする", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  state.apiJson.mockResolvedValueOnce({ products: [{ id: 1, name: "古い" }], total: 1 });
+  const render = () => state.runner!.render(() => useCrudResource<{ id: number; name: string }, { name: string }>({ endpoint: "/products", listKey: "products", label: "商品" }));
+  render(); await settle(); const list = render();
+  state.apiJson.mockClear();
+  const conflict = Object.assign(new Error("ほかの画面で更新されています"), { status: 409 });
+  state.apiJson.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ products: [{ id: 1, name: "新しい" }], total: 1 });
+  expect(await list.save({ name: "入力中" }, 1)).toEqual({ ok: false, message: "ほかの画面で更新されています" });
+  await settle();
+  expect(state.apiJson).toHaveBeenCalledTimes(2);
+  expect(render().items).toEqual([{ id: 1, name: "新しい" }]);
+  log.mockRestore();
+});
+
 it("保存・削除の失敗は理由を返し、alert も一覧の再取得もしない", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const alert = vi.fn(); vi.stubGlobal("alert", alert);

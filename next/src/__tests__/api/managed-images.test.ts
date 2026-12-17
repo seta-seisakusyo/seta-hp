@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  product: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  product: { findUnique: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
   work: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
   cleanup: vi.fn(),
   revalidateProducts: vi.fn(),
@@ -23,14 +23,18 @@ vi.mock("@/lib/uploaded-files", async (importOriginal) => ({
 import { PUT as updateProduct, DELETE as deleteProduct } from "@/app/api/products/route";
 import { PUT as updateWork, DELETE as deleteWork } from "@/app/api/works/route";
 
+// 商品の更新は編集開始時点の版を送り、版を条件に updateMany する（#460）。
+const VERSION = "2026-12-17T03:00:00.000Z";
 const resources = [
   // 商品は対応スリーブの画像も後片付けの対象なので、削除時に sleeve も読む。
   { name: "商品", update: updateProduct, remove: deleteProduct, model: mocks.product,
     field: "images", old: ["/uploads/old.png"], clear: null, revalidate: mocks.revalidateProducts,
-    deleteSelect: { images: true, sleeve: true } },
+    deleteSelect: { images: true, sleeve: true },
+    write: mocks.product.updateMany, version: { expectedUpdatedAt: VERSION }, existing: { updatedAt: new Date(VERSION) } },
   { name: "制作事例", update: updateWork, remove: deleteWork, model: mocks.work,
     field: "image", old: "/uploads/old.png", clear: "", revalidate: mocks.revalidateWorks,
-    deleteSelect: { image: true } },
+    deleteSelect: { image: true },
+    write: mocks.work.update, version: {}, existing: {} },
 ];
 const request = (method: string, body: unknown) => new NextRequest("http://localhost/api/resource", {
   method, body: JSON.stringify(body),
@@ -39,8 +43,9 @@ const request = (method: string, body: unknown) => new NextRequest("http://local
 beforeEach(() => {
   vi.clearAllMocks();
   for (const resource of resources) {
-    resource.model.findUnique.mockResolvedValue({ [resource.field]: resource.old });
-    resource.model.update.mockResolvedValue({ id: 1 });
+    resource.model.findUnique.mockResolvedValue({ [resource.field]: resource.old, ...resource.existing });
+    mocks.work.update.mockResolvedValue({ id: 1 });
+    mocks.product.updateMany.mockResolvedValue({ count: 1 });
     resource.model.delete.mockResolvedValue({ [resource.field]: resource.old });
   }
   mocks.cleanup.mockResolvedValue(undefined);
@@ -48,30 +53,32 @@ beforeEach(() => {
 
 for (const resource of resources) {
   describe(`${resource.name}の画像後処理`, () => {
-    it("画像未変更なら旧画像の取得・参照照会を行わず、公開状態を更新する", async () => {
-      const response = await resource.update(request("PUT", { id: 1, isPublished: false }));
+    it("画像未変更なら参照照会（後片付け）を行わず、公開状態を更新する", async () => {
+      const response = await resource.update(request("PUT", { id: 1, ...resource.version, isPublished: false }));
       expect(response.status).toBe(200);
-      expect(resource.model.findUnique).not.toHaveBeenCalled();
+      // 商品は版の確認のため旧値を必ず読む（#460）。制作事例は画像を変えないなら読まない。
+      if (resource.model === mocks.work) expect(resource.model.findUnique).not.toHaveBeenCalled();
       expect(mocks.cleanup).not.toHaveBeenCalled();
-      expect(resource.model.update).toHaveBeenCalledWith(expect.objectContaining({
+      expect(resource.write).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ isPublished: false }),
       }));
       expect(resource.revalidate).toHaveBeenCalledOnce();
     });
 
     it("画像クリアの保存後に旧画像を後処理へ渡す", async () => {
-      const response = await resource.update(request("PUT", { id: 1, [resource.field]: resource.clear }));
+      const response = await resource.update(request("PUT", { id: 1, ...resource.version, [resource.field]: resource.clear }));
       expect(response.status).toBe(200);
       expect(mocks.cleanup).toHaveBeenCalledWith(expect.anything(), ["/uploads/old.png"]);
-      expect(resource.model.update.mock.invocationCallOrder[0]).toBeLessThan(mocks.cleanup.mock.invocationCallOrder[0]);
+      expect(resource.write.mock.invocationCallOrder[0]).toBeLessThan(mocks.cleanup.mock.invocationCallOrder[0]);
       expect(resource.revalidate).toHaveBeenCalledOnce();
     });
 
     it("画像未変更の存在しないIDも404を返す", async () => {
-      resource.model.update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("missing", {
+      resource.model.findUnique.mockResolvedValue(null);
+      mocks.work.update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("missing", {
         code: "P2025", clientVersion: "test",
       }));
-      const response = await resource.update(request("PUT", { id: 999, isPublished: false }));
+      const response = await resource.update(request("PUT", { id: 999, ...resource.version, isPublished: false }));
       expect(response.status).toBe(404);
       expect(resource.revalidate).not.toHaveBeenCalled();
       expect(mocks.cleanup).not.toHaveBeenCalled();
