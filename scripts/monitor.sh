@@ -227,7 +227,10 @@ echo "$hash_now $now" > "$STATE_FILE"
 
 # --- メール通知（SMTP from next/.env） ---
 set -a; [ -f "$PROJECT_DIR/next/.env" ] && . "$PROJECT_DIR/next/.env"; set +a
-ALERT_TO="${MONITOR_ALERT_TO:-${CONTACT_TO_EMAIL:-${SMTP_USER:-}}}"
+# 宛先はリポジトリ直下 .env の NOTIFY_EMAIL（監視・証明書の通知先を1か所にまとめる #434）。
+# 未設定なら従来どおり問い合わせの宛先 → SMTP_USER。
+ROOT_NOTIFY_EMAIL="$(grep -m1 '^NOTIFY_EMAIL=' "$PROJECT_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d '\r"'"'" || true)"
+ALERT_TO="${MONITOR_ALERT_TO:-${ROOT_NOTIFY_EMAIL:-${CONTACT_TO_EMAIL:-${SMTP_USER:-}}}}"
 if [ "$MONITOR_SEND_EMAIL" != "0" ] && [ -n "${SMTP_HOST:-}" ] && [ -n "$ALERT_TO" ]; then
   export MAIL_TO="$ALERT_TO"
   export MAIL_SUBJECT="[kaza-love監視] 異常検知 $ts"

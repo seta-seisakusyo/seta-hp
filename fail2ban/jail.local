@@ -1,5 +1,6 @@
 # fail2ban設定ファイル
-# /etc/fail2ban/jail.local にコピーして使用
+# scripts/setup-monitoring.sh が __NOTIFY_EMAIL__ / __SERVER_NAME__ をリポジトリ直下 .env の
+# NOTIFY_EMAIL / SERVER_NAME に置き換えて /etc/fail2ban/jail.local に配置する（直接コピーしない）
 
 [DEFAULT]
 # デフォルトのBAN時間（24時間）
@@ -9,8 +10,8 @@ findtime = 600
 # 最大失敗回数
 maxretry = 5
 # BAN時の通知先メールアドレス
-destemail = k_ryuji@setaseisakusyo.com
-sender = fail2ban@kaza-love.com
+destemail = __NOTIFY_EMAIL__
+sender = fail2ban@__SERVER_NAME__
 # アクション（メール通知 + iptables BAN）
 action = %(action_mwl)s
 
