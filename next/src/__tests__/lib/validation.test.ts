@@ -157,8 +157,12 @@ describe("管理APIスキーマ", () => {
   });
 
   it("商品更新はID必須で部分更新を許可する", () => {
-    expect(ProductUpdateSchema.safeParse({ id: 1, isHeroImage: true }).success).toBe(true);
-    expect(ProductUpdateSchema.safeParse({ isHeroImage: true }).success).toBe(false);
+    const expectedUpdatedAt = "2026-12-17T03:00:00.000Z";
+    expect(ProductUpdateSchema.safeParse({ id: 1, expectedUpdatedAt, isHeroImage: true }).success).toBe(true);
+    expect(ProductUpdateSchema.safeParse({ expectedUpdatedAt, isHeroImage: true }).success).toBe(false);
+    // 編集を始めた時点の版がない・形式が違う更新は受け付けない（#460）
+    expect(ProductUpdateSchema.safeParse({ id: 1, isHeroImage: true }).success).toBe(false);
+    expect(ProductUpdateSchema.safeParse({ id: 1, expectedUpdatedAt: "昨日", isHeroImage: true }).success).toBe(false);
   });
 
   it("制作事例の画像・タグ・公開状態を検証する", () => {

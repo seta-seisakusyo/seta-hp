@@ -50,7 +50,12 @@ interface ProductManagementProps {
  */
 type ProductPayload = Omit<z.input<typeof ProductCreateSchema>, "sleeve"> & {
   sleeve: SleevePayload | null;
+  /** 更新時だけ送る。編集を始めた時点の更新日時（#460） */
+  expectedUpdatedAt?: string;
 };
+
+/** 一覧 API の行。更新日時は JSON の文字列で届く。 */
+type ManagedProduct = Product & { updatedAt: string };
 
 interface ProductForm {
   name: string;
@@ -67,6 +72,8 @@ interface ProductForm {
   seoKeywords: string;
   metaDescription: string;
   sleeve: SleeveForm;
+  /** 編集を始めた時点の更新日時。保存時に送り、ほかで更新されていたら上書きしない（#460） */
+  updatedAt: string;
 }
 
 const createProductForm = (): ProductForm => ({
@@ -84,9 +91,10 @@ const createProductForm = (): ProductForm => ({
   seoKeywords: "",
   metaDescription: "",
   sleeve: emptySleeveForm(),
+  updatedAt: "",
 });
 
-const editProductForm = (product: Product): ProductForm => ({
+const editProductForm = (product: ManagedProduct): ProductForm => ({
   name: product.name,
   description: product.description,
   price: product.price.toString(),
@@ -101,6 +109,7 @@ const editProductForm = (product: Product): ProductForm => ({
   seoKeywords: product.seoKeywords || "",
   metaDescription: product.metaDescription || "",
   sleeve: toSleeveForm(parseProductSleeve(product.sleeve)),
+  updatedAt: product.updatedAt,
 });
 
 const toProductPayload = (form: ProductForm): ProductPayload => ({
@@ -122,7 +131,7 @@ const toProductPayload = (form: ProductForm): ProductPayload => ({
 
 const ProductManagement: React.FC<ProductManagementProps> = ({ role }) => {
   const { items: products, loading, refreshing, error, retry, save, remove, pagination } =
-    useCrudResource<Product, ProductPayload>({
+    useCrudResource<ManagedProduct, ProductPayload>({
       endpoint: "/api/products",
       listUrl: "/api/products?includeUnpublished=true",
       listKey: "products",
@@ -132,19 +141,20 @@ const ProductManagement: React.FC<ProductManagementProps> = ({ role }) => {
   const isMobile = useIsMobile();
 
   const { canEdit, canDelete } = getManagementPermissions(role);
-  const deletion = useResourceDelete<Product>(remove);
+  const deletion = useResourceDelete<ManagedProduct>(remove);
 
   const saveProduct = useCallback(
-    (form: ProductForm, id?: number) => save(toProductPayload(form), id),
+    (form: ProductForm, id?: number) =>
+      save(id ? { ...toProductPayload(form), expectedUpdatedAt: form.updatedAt } : toProductPayload(form), id),
     [save]
   );
-  const editor = useResourceEditor<Product, ProductForm>({
+  const editor = useResourceEditor<ManagedProduct, ProductForm>({
     createForm: createProductForm,
     editForm: editProductForm,
     save: saveProduct,
   });
 
-  const columns: ResourceColumn<Product>[] = [
+  const columns: ResourceColumn<ManagedProduct>[] = [
     {
       header: "商品名",
       render: (product) => (
