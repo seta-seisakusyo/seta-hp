@@ -1,6 +1,6 @@
 #!/bin/bash
 # 自己ホスト型 監視＆アラート
-# - コンテナ稼働/health、サイト到達(end-to-end)、TLS証明書の残日数、ディスク、メモリをチェック
+# - コンテナ稼働/health、サイト到達(end-to-end)、TLS証明書の残日数、バックアップの鮮度、ディスク、メモリをチェック
 # - 異常時に管理者へメール通知（HPの SMTP=next/.env を利用、python3 smtplib）
 # - 同一問題の連続通知はクールダウンで抑止
 # - コンテナの自動復旧は各 compose の restart:unless-stopped に委ねる
@@ -21,6 +21,8 @@ SITE_URL="${MONITOR_SITE_URL:-https://kaza-love.com/api/health}"
 CERT_HOST="${MONITOR_CERT_HOST:-kaza-love.com}"      # TLS証明書を実測する対象ホスト
 CERT_MIN_DAYS="${MONITOR_CERT_MIN_DAYS:-20}"         # 証明書残日数の警告閾値(日)。0で無効
 MONITOR_DESIGNER="${MONITOR_DESIGNER:-1}"
+BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
+BACKUP_MAX_HOURS="${MONITOR_BACKUP_MAX_HOURS:-26}"   # 最新バックアップの許容経過時間(h)。0で無効
 MONITOR_SEND_EMAIL="${MONITOR_SEND_EMAIL:-1}"
 DESIGNER_URL="${MONITOR_DESIGNER_URL:-https://designer.kaza-love.com/}"
 DESIGNER_PROJECT_DIR="${DESIGNER_PROJECT_DIR:-$(dirname "$PROJECT_DIR")/display_design}"
@@ -161,6 +163,27 @@ if [ "$CERT_MIN_DAYS" != "0" ]; then
       add "TLS証明書の残り ${cert_days}日 (閾値 ${CERT_MIN_DAYS}日, $CERT_HOST, 期限 $cert_end)"
     fi
   fi
+fi
+
+# --- バックアップの鮮度 ---
+# backup-db.sh は失敗してもログに残すだけなので、最新の世代が古くなったことで失敗・停止を拾う（#464）。
+# 毎日 4:00 の実行なので、既定は 26 時間（1回の遅れは許し、丸1日止まれば通知）。
+if [ "$BACKUP_MAX_HOURS" != "0" ]; then
+  backup_kinds="ec:sql.gz uploads:tar.gz"
+  [ "$MONITOR_DESIGNER" = "0" ] || backup_kinds="$backup_kinds designer:sql.gz"
+  for kind in $backup_kinds; do
+    prefix="${kind%%:*}"; ext="${kind#*:}"
+    latest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${prefix}_*.${ext}" -size +0 -printf '%T@\n' 2>/dev/null \
+      | sort -nr | head -n1 | cut -d. -f1)"
+    if [ -z "$latest" ]; then
+      add "バックアップ(${prefix})が1件もない ($BACKUP_DIR)"
+    else
+      age_h=$(( ($(date +%s) - latest) / 3600 ))
+      [ "$age_h" -ge "$BACKUP_MAX_HOURS" ] && \
+        add "最新のバックアップ(${prefix})が ${age_h} 時間前 (閾値 ${BACKUP_MAX_HOURS} 時間, $BACKUP_DIR)" \
+            "最新のバックアップ(${prefix})が古い"
+    fi
+  done
 fi
 
 # --- ディスク ---

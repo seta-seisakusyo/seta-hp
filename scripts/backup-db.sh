@@ -1,8 +1,13 @@
 #!/bin/bash
-# DBバックアップスクリプト（EC + Designer の両DB）
+# バックアップスクリプト（EC + Designer の両DB と、EC のアップロード画像）
 #
 # Docker Composeのサービス環境変数をそのまま利用してmysqldumpし、認証情報の二重管理を避ける。
-# 保持期間を過ぎたファイルをDBごとに削除するが、各DBの最新MIN_BACKUP_COUNT件は必ず残す。
+# 保持期間を過ぎたファイルを種類ごとに削除するが、各種類の最新MIN_BACKUP_COUNT件は必ず残す。
+#
+# アップロード画像（商品・スリーブ・制作事例）は DB ダンプに含まれないので、EC の DB の直後に
+# uploads_<同じ時刻>.tar.gz として固める（#464）。同じ時刻の ec_ と uploads_ が復元の組になる。
+# 商品の更新で旧画像はすぐ消えるため、DB だけ古い世代に戻すと画像が欠ける。必ず組で戻す。
+# 復元の確認は scripts/test-restore.sh、参照の点検は scripts/check-upload-refs.sh。
 #
 # cron 設定例（毎日 4:00）:
 #   0 4 * * * cd /home/ubuntu/seta-hp && ./scripts/backup-db.sh >> /var/log/db-backup.log 2>&1
@@ -15,6 +20,8 @@ BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
 MIN_BACKUP_COUNT="${MIN_BACKUP_COUNT:-3}"
 BACKUP_DESIGNER="${BACKUP_DESIGNER:-1}"
+BACKUP_UPLOADS="${BACKUP_UPLOADS:-1}"
+UPLOADS_DIR="${UPLOADS_DIR:-$PROJECT_DIR/uploads}"
 DESIGNER_PROJECT_DIR="${DESIGNER_PROJECT_DIR:-$(dirname "$PROJECT_DIR")/display_design}"
 DESIGNER_ENV_FILE="${DESIGNER_ENV_FILE:-}"
 DESIGNER_COMPOSE_FILE="${DESIGNER_COMPOSE_FILE:-}"
@@ -29,12 +36,14 @@ if ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ && "$MIN_BACKUP_COUNT" =~ ^[0-9]+$ ]]; the
 fi
 
 mkdir -p "$BACKUP_DIR"
-_ts() { date +%Y%m%d_%H%M%S; }
+# 1回の実行のファイルは同じ時刻を名前に使い、DB と画像の組を名前で対応づける。
+RUN_TS="$(date +%Y%m%d_%H%M%S)"
+_ts() { printf '%s' "$RUN_TS"; }
 safe_name() { printf '%s' "$1" | tr -cd '[:alnum:]_-'; }
 _fail=0
 
 echo "=========================================="
-echo "DBバックアップ開始: $(date)"
+echo "バックアップ開始: $(date)"
 echo "=========================================="
 
 # --- EC(HP) DB ---
@@ -53,6 +62,29 @@ echo "=========================================="
     exit 1
   fi
 ) || _fail=1
+
+# --- EC のアップロード画像（DB の直後に固め、同じ時刻で組にする） ---
+if [ "$BACKUP_UPLOADS" = "0" ]; then
+  echo "[uploads] BACKUP_UPLOADS=0 のため明示的にスキップ"
+else
+  (
+    OUT="$BACKUP_DIR/uploads_$(_ts).tar.gz"
+    if [ ! -d "$UPLOADS_DIR" ]; then
+      echo "[uploads] 画像ディレクトリがありません: $UPLOADS_DIR" >&2
+      exit 1
+    fi
+    echo "[uploads] $UPLOADS_DIR を固めています..."
+    # ディレクトリ名に依らず uploads/ として固める（展開先で uploads/ ができる）。
+    if tar -C "$(dirname "$UPLOADS_DIR")" --transform "s|^$(basename "$UPLOADS_DIR")|uploads|" \
+        -czf "$OUT" "$(basename "$UPLOADS_DIR")" && [ -s "$OUT" ]; then
+      echo "[uploads] OK: $(basename "$OUT") ($(du -h "$OUT" | cut -f1), $(tar -tzf "$OUT" | grep -vc '/$') ファイル)"
+    else
+      echo "[uploads] 失敗。不完全なファイルを削除。" >&2
+      rm -f -- "$OUT"
+      exit 1
+    fi
+  ) || _fail=1
+fi
 
 # --- Designer DB ---
 if [ "$BACKUP_DESIGNER" = "0" ]; then
@@ -95,10 +127,10 @@ fi
 
 # --- 古いバックアップの削除（DB種別ごとに最新MIN_BACKUP_COUNT件を保護） ---
 prune_backups() {
-  local prefix="$1"
+  local prefix="$1" ext="${2:-sql.gz}"
   local i candidate
   local -a files=()
-  mapfile -t files < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${prefix}_*.sql.gz" -printf '%T@ %p\n' \
+  mapfile -t files < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${prefix}_*.${ext}" -printf '%T@ %p\n' \
     | sort -nr | cut -d' ' -f2-)
 
   if [ "${#files[@]}" -le "$MIN_BACKUP_COUNT" ]; then
@@ -117,12 +149,13 @@ prune_backups() {
 
 prune_backups ec
 prune_backups designer
+prune_backups uploads tar.gz
 
 echo "現在のバックアップ一覧:"
-find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.sql.gz' -printf '%TY-%Tm-%Td %TH:%TM %10s %f\n' \
+find "$BACKUP_DIR" -maxdepth 1 -type f \( -name '*.sql.gz' -o -name 'uploads_*.tar.gz' \) -printf '%TY-%Tm-%Td %TH:%TM %10s %f\n' \
   | sort | tail -20 || true
 
 echo "=========================================="
-echo "DBバックアップ終了: $(date) (fail=${_fail})"
+echo "バックアップ終了: $(date) (fail=${_fail})"
 echo "=========================================="
 exit "$_fail"
