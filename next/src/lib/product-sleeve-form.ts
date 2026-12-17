@@ -20,6 +20,12 @@ export interface SleeveForm {
    */
   images: string[];
   alternatives: ProductSleeveItem[];
+  /**
+   * 編集を始めた時点で登録済みだった対応スリーブの名前（未登録なら null）。API には送らない。
+   * 名前だけが登録されたスリーブで名前を空にした場合も、明示的な解除と区別するために持つ（#462）。
+   * 「対応スリーブの登録を外す」で emptySleeveForm() に戻すと null になり、解除として保存できる。
+   */
+  registeredName: string | null;
 }
 
 /** テキスト欄で編集する項目（配列の images / alternatives は含まない） */
@@ -53,6 +59,7 @@ export const emptySleeveForm = (): SleeveForm => ({
   discount: "",
   images: [],
   alternatives: [],
+  registeredName: null,
 });
 
 const text = (value: number | string | null) => (value === null ? "" : String(value));
@@ -69,6 +76,7 @@ export const toSleeveForm = (sleeve: ProductSleeve | null): SleeveForm =>
         discount: text(sleeve.discount),
         images: sleeve.images,
         alternatives: sleeve.alternatives,
+        registeredName: sleeve.name,
       }
     : emptySleeveForm();
 
@@ -84,8 +92,12 @@ export const numberOrNull = (value: string): number | string | null => {
 /** 名前以外のテキスト欄（メーカー・寸法・枚数・値引き額） */
 const DETAIL_KEYS = ["maker", "widthMm", "heightMm", "thicknessMm", "count", "discount"] as const;
 
-/** 対応スリーブ欄に何か入っているか（名前・テキスト欄・設計ツール由来の画像・ほかの対応スリーブ） */
+/**
+ * 対応スリーブ欄に何か入っているか、登録済みか（名前・テキスト欄・設計ツール由来の画像・
+ * ほかの対応スリーブ・編集前の登録）。「対応スリーブの登録を外す」を出す条件。
+ */
 export const hasSleeveContent = (form: SleeveForm): boolean =>
+  form.registeredName !== null ||
   Boolean(form.name.trim()) ||
   DETAIL_KEYS.some((key) => form[key].trim()) ||
   form.images.length > 0 ||
@@ -106,6 +118,8 @@ export const sleeveRemovalIssue = (form: SleeveForm): string | null => {
     lost.push(`ほかの対応スリーブ ${form.alternatives.length} 種類（${names}）`);
   }
   if (DETAIL_KEYS.some((key) => form[key].trim())) lost.push("メーカー・寸法・枚数・値引き額の入力");
+  // 名前だけが登録されていた場合も、明示的に外していなければ止める。
+  if (lost.length === 0 && form.registeredName !== null) lost.push(`登録済みの対応スリーブ「${form.registeredName}」`);
   if (lost.length === 0) return null;
   return (
     `対応スリーブの名前が空のため保存していません。このまま保存すると、${lost.join("・")}も消えます。` +

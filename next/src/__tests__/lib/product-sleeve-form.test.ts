@@ -96,6 +96,27 @@ describe("sleeveRemovalIssue", () => {
     expect(issue).toContain("メーカー・寸法・枚数・値引き額の入力");
   });
 
+  it("名前だけが登録されたスリーブで名前を空にしても、解除ボタンを出したまま保存を止める", () => {
+    const nameOnly: ProductSleeve = {
+      name: "フルプロテクトスリーブ", maker: null, widthMm: null, heightMm: null,
+      thicknessMm: null, count: null, discount: null, images: [], alternatives: [],
+    };
+    const form = { ...toSleeveForm(nameOnly), name: "" };
+    expect(hasSleeveContent(form)).toBe(true);
+    expect(sleeveRemovalIssue(form)).toContain("登録済みの対応スリーブ「フルプロテクトスリーブ」");
+    expect(sleeveRemovalIssue({ ...form, name: "  " })).not.toBeNull();
+  });
+
+  it("「対応スリーブの登録を外す」の後に新しい名前を入れれば、そのまま保存できる", () => {
+    const replaced = { ...emptySleeveForm(), name: "新しいスリーブ" };
+    expect(sleeveRemovalIssue(replaced)).toBeNull();
+    expect(toSleevePayload(replaced)).toMatchObject({ name: "新しいスリーブ", images: [], alternatives: [] });
+  });
+
+  it("編集前の登録の有無は API に送らない", () => {
+    expect(toSleevePayload(toSleeveForm(designerSleeve))).not.toHaveProperty("registeredName");
+  });
+
   it("「対応スリーブの登録を外す」で全部を空にすれば、登録を消す null を送れる", () => {
     const cleared = emptySleeveForm();
     expect(sleeveRemovalIssue(cleared)).toBeNull();
