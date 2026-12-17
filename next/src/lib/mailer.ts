@@ -13,6 +13,21 @@ export interface InquiryMail {
   inquiry: string;
 }
 
+/**
+ * サニタイズ済みの入力を HTML メールの本文に置ける形にする（#472）。
+ * - 改行（LF / CRLF / CR）を `<br>` にして行を保つ。空行も残す
+ * - xss が残す許可タグ（`<b>` など）も文字として見せるため、残った `<` `>` だけを実体参照にする。
+ *   `&` は変えない（xss が作った `&lt;` を `&amp;lt;` に二重エスケープしない）
+ * DB の保存値と管理画面の表示には使わない。
+ */
+export function formatInquiryTextHtml(value: string): string {
+  return value
+    .replace(/\r\n?/g, "\n")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\n/g, "<br>\n");
+}
+
 /** SMTP の設定不足。送信を試みずに失敗させる（`<undefined>` 宛の送信元を作らない）。 */
 export class MailerConfigError extends Error {
   constructor(message: string) {
@@ -48,16 +63,17 @@ function getSenderAddress(): string {
 /** 管理者宛の新着通知。宛先は CONTACT_TO_EMAIL（未設定なら SMTP_USER）。 */
 export async function sendInquiryNotification(inquiry: InquiryMail): Promise<void> {
   const sender = getSenderAddress();
+  const name = formatInquiryTextHtml(inquiry.name);
   await getTransporter().sendMail({
     from: `"${SITE_NAME} お問い合わせフォーム" <${sender}>`,
     to: process.env.CONTACT_TO_EMAIL || sender,
     subject: `【${SITE_NAME} お問い合わせ】${inquiry.name} 様より`,
     html: `
           <h3>新しいお問い合わせがありました。</h3>
-          <p><strong>お名前:</strong> ${inquiry.name}</p>
+          <p><strong>お名前:</strong> ${name}</p>
           <p><strong>メール:</strong> ${inquiry.email}</p>
-          <p><strong>電話番号:</strong> ${inquiry.phone}</p>
-          <p><strong>お問い合わせ内容:</strong><br>${inquiry.inquiry}</p>
+          <p><strong>電話番号:</strong> ${formatInquiryTextHtml(inquiry.phone)}</p>
+          <p><strong>お問い合わせ内容:</strong><br>${formatInquiryTextHtml(inquiry.inquiry)}</p>
           <hr />
           <p><small>ID: ${inquiry.id} / ${inquiry.createdAt}</small></p>
         `,
@@ -67,16 +83,17 @@ export async function sendInquiryNotification(inquiry: InquiryMail): Promise<voi
 /** 問い合わせた本人への自動返信。 */
 export async function sendInquiryAutoReply(inquiry: InquiryMail): Promise<void> {
   const sender = getSenderAddress();
+  const name = formatInquiryTextHtml(inquiry.name);
   await getTransporter().sendMail({
     from: `"${SITE_NAME}" <${sender}>`,
     to: inquiry.email,
     subject: `【${SITE_NAME}・自動返信】お問い合わせありがとうございます`,
     html: `
-          <p>${inquiry.name} 様</p>
+          <p>${name} 様</p>
           <p>このたびは ${SITE_NAME}(かざらぶ)へのお問い合わせ、誠にありがとうございます。</p>
           <p>以下の内容で受け付けました。</p>
           <hr />
-          <p>${inquiry.inquiry}</p>
+          <p>${formatInquiryTextHtml(inquiry.inquiry)}</p>
           <hr />
           <p>２営業日以内に、担当者よりご連絡いたします。</p>
           <p>${SITE_NAME}(かざらぶ)<br>

@@ -112,6 +112,57 @@ describe("sendInquiryAutoReply", () => {
   });
 });
 
+describe("問い合わせ本文の改行（#472）", () => {
+  // カスタム対応テンプレートと同じ形（空行・項目行）。xss を通した後の値
+  const multiline = [
+    "【カスタム対応のご相談】",
+    "",
+    "ケースの外形: 96×71mm",
+    "枚数: 縦4 × 横4",
+    "&lt;b&gt;太字にしたい&lt;/b&gt; & <b>許可タグ</b>",
+  ];
+  const expectedBody = [
+    "【カスタム対応のご相談】<br>",
+    "<br>",
+    "ケースの外形: 96×71mm<br>",
+    "枚数: 縦4 × 横4<br>",
+    "&lt;b&gt;太字にしたい&lt;/b&gt; & &lt;b&gt;許可タグ&lt;/b&gt;",
+  ].join("\n");
+
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+    ["CR", "\r"],
+  ])("%s でも行数を保ち、2通とも同じ形で入れる", async (_label, eol) => {
+    const { sendInquiryNotification, sendInquiryAutoReply } = await loadMailer();
+    const value = { ...inquiry, inquiry: multiline.join(eol) };
+    await sendInquiryNotification(value);
+    await sendInquiryAutoReply(value);
+    const [notification, autoReply] = mocks.sendMail.mock.calls.map(([mail]) => mail.html as string);
+    for (const html of [notification, autoReply]) {
+      expect(html).toContain(expectedBody);
+      expect(html).not.toContain("\r");
+      expect(html.match(/<br>/g)?.length).toBeGreaterThanOrEqual(multiline.length - 1);
+    }
+    expect(notification).toContain(`<p><strong>お問い合わせ内容:</strong><br>${expectedBody}</p>`);
+    expect(autoReply).toContain(`<p>${expectedBody}</p>`);
+  });
+
+  it("サニタイズ済みの実体参照を二重にエスケープせず、残った許可タグは文字として見せる", async () => {
+    const { formatInquiryTextHtml } = await loadMailer();
+    expect(formatInquiryTextHtml("&lt;script&gt; &amp; a & b")).toBe("&lt;script&gt; &amp; a & b");
+    expect(formatInquiryTextHtml("<b>x</b>")).toBe("&lt;b&gt;x&lt;/b&gt;");
+    expect(formatInquiryTextHtml("")).toBe("");
+  });
+
+  it("引数の問い合わせ（DB に保存する値）は書き換えない", async () => {
+    const { sendInquiryNotification } = await loadMailer();
+    const value = { ...inquiry, inquiry: "1行目\r\n2行目" };
+    await sendInquiryNotification(value);
+    expect(value.inquiry).toBe("1行目\r\n2行目");
+  });
+});
+
 describe("SMTP_USER 未設定", () => {
   it.each([undefined, ""])("送信元を作れないため、送信せずに設定エラーにする: %j", async (value) => {
     vi.stubEnv("SMTP_USER", value);
