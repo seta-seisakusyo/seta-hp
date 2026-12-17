@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   Box,
   Button,
@@ -20,12 +21,18 @@ interface MultiImageUploadProps {
   onChange: (urls: string[]) => void;
   /** 添付上限。X投稿など媒体側の制限が異なる画面から上書きする。 */
   maxImages?: number;
+  /** 追加・削除・並べ替えを止める（親の送信中など）。 */
+  disabled?: boolean;
+  /** アップロード中か・直近のアップロードの失敗を親へ伝える（送信を待たせる画面で使う）。 */
+  onUploadStateChange?: (state: { uploading: boolean; error: string | null }) => void;
 }
 
 export default function MultiImageUpload({
   value,
   onChange,
   maxImages = DEFAULT_MAX_IMAGES,
+  disabled = false,
+  onUploadStateChange,
 }: MultiImageUploadProps) {
   const { error, uploading, fileInputRef, handleFileSelect, openFileDialog } = useImageUpload({
     currentCount: value.length,
@@ -33,14 +40,23 @@ export default function MultiImageUpload({
     onUploaded: (urls) => onChange([...value, ...urls]),
   });
 
+  useEffect(() => {
+    onUploadStateChange?.({ uploading, error });
+  }, [uploading, error, onUploadStateChange]);
+
+  // アップロード中も並べ替え・削除を止める。完了時に足す先は最新の値だが、
+  // 操作を受け付けると「消したはずの画像と新しい画像が同時に増える」ように見えるため。
+  const locked = disabled || uploading;
+
   const handleRemove = (index: number) => {
+    if (locked) return;
     const newImages = [...value];
     newImages.splice(index, 1);
     onChange(newImages);
   };
 
   const handleMoveUp = (index: number) => {
-    if (index === 0) return;
+    if (locked || index === 0) return;
     const newImages = [...value];
     [newImages[index - 1], newImages[index]] = [newImages[index], newImages[index - 1]];
     onChange(newImages);
@@ -55,7 +71,7 @@ export default function MultiImageUpload({
         multiple
         onChange={handleFileSelect}
         style={{ display: "none" }}
-        disabled={uploading}
+        disabled={locked}
       />
 
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
@@ -76,7 +92,7 @@ export default function MultiImageUpload({
             <img
               src={url}
               alt={`画像 ${index + 1}`}
-              style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "pointer" }}
+              style={{ width: "100%", height: "100%", objectFit: "cover", cursor: locked ? "default" : "pointer" }}
               onClick={() => handleMoveUp(index)}
             />
             {index === 0 && (
@@ -107,6 +123,8 @@ export default function MultiImageUpload({
                 "&:hover": { bgcolor: "rgba(255,255,255,1)" },
               }}
               onClick={() => handleRemove(index)}
+              disabled={locked}
+              aria-label={`画像 ${index + 1} を削除`}
             >
               <DeleteIcon fontSize="small" color="error" />
             </IconButton>
@@ -117,7 +135,7 @@ export default function MultiImageUpload({
           <Button
             variant="outlined"
             onClick={openFileDialog}
-            disabled={uploading}
+            disabled={locked}
             sx={{
               width: 120,
               height: 120,

@@ -24,6 +24,13 @@ export function badRequestResponse(message: string): NextResponse {
 }
 
 /**
+ * 409 Conflict（`{ error }` 形式）。読み込んだ後にほかで更新されていて、上書きを止めたとき。
+ */
+export function conflictResponse(message: string): NextResponse {
+  return NextResponse.json({ error: message }, { status: 409 });
+}
+
+/**
  * 404 Not Found（`{ error }` 形式）
  */
 export function notFoundResponse(message: string): NextResponse {

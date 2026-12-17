@@ -24,6 +24,10 @@ interface PaginatedResourceResponse {
 /** 保存・削除の結果。失敗時は画面（開いているダイアログ）に出す文言を持つ。 */
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
+/** 編集中にほかで更新されていて、API が上書きを止めた（409）か。 */
+const isConflictError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "status" in error && error.status === 409;
+
 const failureMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
@@ -113,6 +117,11 @@ export function useCrudResource<T extends { id: number }, Payload extends object
         });
       } catch (error) {
         console.error(`${label}の保存に失敗:`, error);
+        // 409: 編集中にほかで更新されていた（#460）。入力はダイアログに残したまま、
+        // 一覧を最新にして、開き直せば最新の内容から編集できるようにする。
+        if (isConflictError(error)) {
+          void refetch();
+        }
         return { ok: false, message: failureMessage(error, `${label}の保存に失敗しました`) };
       }
       // 保存は成功している。一覧の更新に失敗しても再送信は促さず、一覧側のエラーに成功を添える。
