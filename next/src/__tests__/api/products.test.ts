@@ -145,6 +145,14 @@ describe("商品の更新: 同時編集", () => {
     expect(mocks.revalidateProductPages).toHaveBeenCalledOnce();
   });
 
+  it("isHeroImage を送らない保存（管理画面の通常の編集）は、保存済みのヒーロー設定を変えない（#471）", async () => {
+    const response = await updateProduct(jsonRequest(url, "PUT", { id: 1, expectedUpdatedAt: VERSION, name: "新しい名前" }));
+    expect(response.status).toBe(200);
+    const { data } = mocks.product.updateMany.mock.calls[0][0];
+    expect(data.name).toBe("新しい名前");
+    expect(data.isHeroImage).toBeUndefined();
+  });
+
   it("別タブで画像を A→B に差し替えた後、古いフォームの保存は 409 で止め、B を後片付けに渡さない", async () => {
     // タブ1 の保存で DB は B・新しい版になっている。タブ2 は A と古い版のまま説明だけ変えて保存する。
     mocks.product.findUnique.mockResolvedValue({ images: ["/uploads/b.webp"], sleeve: null, updatedAt: new Date("2026-12-17T03:05:00.000Z") });

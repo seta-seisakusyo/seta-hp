@@ -5,12 +5,12 @@ import { CACHE_REVALIDATE_SECONDS, CACHE_TAGS } from "@/lib/cache-tags";
 
 type HomeProductData = {
   catalogueProducts: ProductSummary[];
-  heroImages: string[];
 };
 
 /**
  * 商品管理で登録した公開商品を新しい順に取得し、トップのラインナップ用に整形して返す。
- * 商品一覧とヒーロー候補を同じクエリから構築する。DBエラー時は空配列を返してトップが落ちないようにする。
+ * DBエラー時は空配列を返してトップが落ちないようにする。
+ * ヒーロー画像は #329 から非表示なので、isHeroImage の候補は取得しない（#471。戻すときはここで抽出する）。
  * unstable_cache でキャッシュし、商品の書き込み時（products タグ）に無効化される。
  */
 export const getHomeProductData = unstable_cache(
@@ -19,7 +19,7 @@ export const getHomeProductData = unstable_cache(
       const prisma = getPrismaClient();
       const products = await prisma.product.findMany({
         where: { isPublished: true },
-        select: { id: true, name: true, price: true, images: true, isHeroImage: true },
+        select: { id: true, name: true, price: true, images: true },
         orderBy: { createdAt: "desc" },
       });
 
@@ -29,17 +29,14 @@ export const getHomeProductData = unstable_cache(
         price: p.price,
         image: getPrimaryProductImage(p.images),
       }));
-      const heroImages = products
-        .filter((product) => product.isHeroImage)
-        .map((product) => getPrimaryProductImage(product.images))
-        .filter((image): image is string => Boolean(image));
 
-      return { catalogueProducts, heroImages };
+      return { catalogueProducts };
     } catch (error) {
       console.error("カタログ商品の取得に失敗:", error);
-      return { catalogueProducts: [], heroImages: [] };
+      return { catalogueProducts: [] };
     }
   },
-  ["home-product-data"],
+  // 形が変わったため、以前の形のキャッシュを読まないようキーを改める（#471）
+  ["home-product-data-v2"],
   { revalidate: CACHE_REVALIDATE_SECONDS, tags: [CACHE_TAGS.products] }
 );
