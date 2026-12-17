@@ -36,7 +36,8 @@ jobs:
       DATABASE_URL: mysql://root:root@127.0.0.1:3306/app_db
     services:
       mysql:
-        image: mysql:8.0.40
+        # docker-compose.yml の mysql と同じ版にする（ずれたら下の「Check version pins」で失敗する）。
+        image: mysql:8.0.46
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: app_db
@@ -52,6 +53,47 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # 版の指定が複数の場所にあるものは、ずれたら失敗させる（#432）。
+      # - MySQL: 実際に起動した CI のサービスコンテナのイメージと docker-compose.yml の mysql
+      #   （Dependabot は workflow の services を更新しないため、compose だけ上がることがある）
+      # - Node: next/.nvmrc（CI の setup-node が読む）と next/Dockerfile の FROM・package.json の engines
+      - name: Check version pins are in sync
+        env:
+          MYSQL_CONTAINER_ID: ${{ job.services.mysql.id }}
+        run: |
+          set -euo pipefail
+          status=0
+
+          compose_mysql="$(awk '/^  mysql:/{f=1;next} f&&/^  [^ ]/{exit} f&&$1=="image:"{sub(/\r$/,"",$2);print $2;exit}' docker-compose.yml)"
+          ci_mysql="$(docker inspect --format '{{.Config.Image}}' "$MYSQL_CONTAINER_ID")"
+          echo "MySQL: docker-compose.yml=${compose_mysql} CI=${ci_mysql}"
+          if [ -z "$compose_mysql" ] || [ "$compose_mysql" != "$ci_mysql" ]; then
+            echo "::error file=.github/workflows/deploy_production.yml::CI の MySQL (${ci_mysql}) を docker-compose.yml (${compose_mysql}) に合わせてください"
+            status=1
+          fi
+
+          node_major="$(tr -d '[:space:]' < next/.nvmrc)"
+          echo "Node: next/.nvmrc=${node_major}"
+          docker_nodes="$(grep -E '^FROM node:' next/Dockerfile | awk '{print $2}' | sort -u || true)"
+          if [ "$docker_nodes" != "node:${node_major}-alpine" ]; then
+            echo "::error file=next/Dockerfile::FROM の Node (${docker_nodes//$'\n'/ }) を next/.nvmrc (${node_major}) に合わせてください"
+            status=1
+          fi
+          engines_node="$(node -p 'require("./next/package.json").engines.node')"
+          if [ "$engines_node" != ">=${node_major}.0.0" ]; then
+            echo "::error file=next/package.json::engines.node (${engines_node}) を >=${node_major}.0.0 にしてください"
+            status=1
+          fi
+          types_node="$(node -p 'require("./next/package.json").devDependencies["@types/node"]')"
+          case "$types_node" in
+            "^${node_major}."*) ;;
+            *)
+              echo "::error file=next/package.json::@types/node (${types_node}) を ^${node_major}.x にしてください"
+              status=1
+              ;;
+          esac
+          exit "$status"
+
       - name: Reject destructive schema sync in startup commands
         run: |
           if grep -n "prisma db push" docker-compose*.yml next/Dockerfile next/scripts/*.sh scripts/*.sh scripts/lib/*.sh; then
@@ -62,7 +104,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version-file: next/.nvmrc
           cache: 'yarn'
           cache-dependency-path: next/yarn.lock
 

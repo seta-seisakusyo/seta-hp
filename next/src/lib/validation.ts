@@ -6,9 +6,16 @@ import {
   VALID_PRODUCT_CATEGORIES,
   VALID_STOCK_OPTIONS,
 } from "@/lib/constants/categories";
-import { X_POST_MAX_IMAGES, X_POST_MAX_LENGTH } from "@/lib/x-constants";
+import { X_POST_MAX_IMAGES, X_POST_MAX_LENGTH, xWeightedLength } from "@/lib/x-constants";
 import { WORK_PRODUCTS_MAX } from "@/lib/work-constants";
 import { META_DESCRIPTION_MAX, SEO_KEYWORDS_MAX } from "@/lib/seo-keywords";
+import { PRODUCT_MAX_IMAGES } from "@/lib/image-upload-constants";
+import {
+  isCanonicalUploadUrl,
+  storedUploadedImageUrlSchema,
+  UPLOAD_URL_MAX,
+  uploadedImageUrlSchema,
+} from "@/lib/upload-paths";
 
 const nameSchema = z
   .string()
@@ -35,10 +42,27 @@ export const InquirySchema = z.object({
     .max(500, { message: "お問い合わせ内容は500文字以内で入力してください。" }),
 });
 
-export const InquirySubmissionSchema = InquirySchema.extend({
+/**
+ * 入力時の制約で検証 → 表示・メール向けにサニタイズ → 保存する値にも同じ制約を適用する。
+ * HTMLエスケープで文字数が増えるため、サニタイズ後にも上限を確認する（storedText と同じ書き方）。
+ */
+function sanitizedInquiryText(schema: z.ZodString) {
+  return schema.transform((value) => xss(value)).pipe(schema);
+}
+
+/** 問い合わせAPI（/api/email）の受信スキーマ。解析結果はそのまま保存・メール送信に使う。 */
+export const InquiryStoredSchema = z.object({
+  name: sanitizedInquiryText(InquirySchema.shape.name),
+  email: sanitizedInquiryText(InquirySchema.shape.email),
+  // 任意入力。未送信は空文字として保存する。
+  phone: InquirySchema.shape.phone
+    .transform((value) => xss(value || ""))
+    .pipe(InquirySchema.shape.phone.unwrap()),
+  inquiry: sanitizedInquiryText(InquirySchema.shape.inquiry),
   // トークンの型と内容は、有効時のみ verifyRecaptchaToken で検証する。
   recaptchaToken: z.unknown().optional(),
 });
+export type InquiryStoredInput = z.infer<typeof InquiryStoredSchema>;
 
 export const RecaptchaRequestSchema = z.object({
   token: z.unknown().optional(),
@@ -159,7 +183,14 @@ const tagsSchema = z.union([z.string(), z.array(z.unknown())])
   .transform((tags) => Array.isArray(tags) ? tags.map((tag) => xss(String(tag))).join(",") : xss(tags))
   .pipe(z.string().max(VARCHAR_MAX, { message: `タグは${VARCHAR_MAX}文字以内で入力してください` }))
   .optional();
-const optionalImageSchema = z.string().max(VARCHAR_MAX, { message: "画像URLが長すぎます" }).optional().nullable();
+// 商品・作品の画像はアップロード済みのものだけ。過去データの同一サイト絶対URLは /uploads/... に直す。
+// 作品の画像は空文字で「画像なし」にできる。
+const optionalImageSchema = z.literal("").or(storedUploadedImageUrlSchema).optional().nullable();
+const productImagesSchema = z
+  .array(storedUploadedImageUrlSchema, { error: "商品画像の指定が正しくありません" })
+  .max(PRODUCT_MAX_IMAGES, { message: `商品画像は${PRODUCT_MAX_IMAGES}枚までです` })
+  .optional()
+  .nullable();
 
 // 検索エンジン向けの項目。空文字は「未設定」(null) として保存する。
 const seoKeywordsSchema = z.union([z.string(), z.array(z.unknown())])
@@ -191,8 +222,8 @@ export const SLEEVE_MAX_ALTERNATIVES = 10;
  */
 const sleeveImageSchema = z
   .string()
-  .max(VARCHAR_MAX, { message: "スリーブの画像の指定が長すぎます" })
-  .refine((value) => /^\/uploads\/[^/\\?#]+$/.test(value) || /^file:\d{1,3}$/.test(value), {
+  .max(UPLOAD_URL_MAX, { message: "スリーブの画像の指定が長すぎます" })
+  .refine((value) => isCanonicalUploadUrl(value) || /^file:\d{1,3}$/.test(value), {
     message: "スリーブの画像の指定が正しくありません",
   });
 const sleeveImagesSchema = z
@@ -254,7 +285,7 @@ export const ProductCreateSchema = z.object({
   price: priceSchema,
   category: productCategorySchema,
   tags: tagsSchema,
-  images: z.array(z.string()).optional().nullable(),
+  images: productImagesSchema,
   stock: stockSchema.optional(),
   isPublished: z.boolean().optional(),
   isHeroImage: z.boolean().optional(),
@@ -364,17 +395,12 @@ export const XPostSchema = z.object({
   text: z
     .string({ error: "本文は必須です" })
     .min(1, { message: "本文は必須です" })
-    .max(X_POST_MAX_LENGTH, {
-      message: `本文は${X_POST_MAX_LENGTH}文字以内で入力してください`,
+    // X と同じ数え方（日本語などは2、URL は23）で上限を見る。
+    .refine((text) => xWeightedLength(text) <= X_POST_MAX_LENGTH, {
+      message: `本文は${X_POST_MAX_LENGTH}文字以内（日本語は${X_POST_MAX_LENGTH / 2}文字以内）で入力してください`,
     }),
   imageUrls: z
-    .array(
-      z
-        .string()
-        .regex(/^\/uploads\/[A-Za-z0-9._-]+$/, {
-          message: "画像はアップロード済みのものだけ指定できます",
-        })
-    )
+    .array(uploadedImageUrlSchema)
     .max(X_POST_MAX_IMAGES, {
       message: `画像は${X_POST_MAX_IMAGES}枚までです`,
     })

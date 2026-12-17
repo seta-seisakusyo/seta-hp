@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
-import { requireAdminOrEditor } from "@/lib/admin-auth";
+import { buildPageMetadata } from "@/lib/metadata";
+import { requireEditorPage } from "@/lib/admin-auth";
 import AdminPageShell from "@/components/manage/AdminPageShell";
 import GalleryManagement from "./GalleryManagement";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "ギャラリー管理",
-  robots: { index: false, follow: false },
-};
+  path: "/gallery-manage",
+  noindex: true,
+});
 
 export default async function GalleryManagePage() {
-  const session = await requireAdminOrEditor();
+  const session = await requireEditorPage();
 
   return (
     <AdminPageShell title="ギャラリー管理">
-      <GalleryManagement session={session} />
+      <GalleryManagement role={session.user.role} />
     </AdminPageShell>
   );
 }

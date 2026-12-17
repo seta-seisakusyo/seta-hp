@@ -43,20 +43,24 @@ seta-hp/
 │   │   │   ├── api-response.ts  # APIレスポンスヘルパー
 │   │   │   ├── api-utils.ts     # API認可（requireEditor/requireAdmin）+ JSON検証
 │   │   │   ├── managed-resource-route.ts # 管理リソースの一覧・削除共通処理
-│   │   │   ├── admin-auth.ts    # 管理ページの認可
+│   │   │   ├── admin-auth.ts    # 管理ページの認可（requireEditorPage/requireAdminPage）
+│   │   │   ├── manage-routes.ts # 管理ページと必要な権限の表（MANAGE_ROUTES、middleware が使う）
 │   │   │   ├── rate-limit.ts    # レート制限（DB共有対応）
 │   │   │   ├── reviewCommentsGuard.ts # レビューAPIガード
 │   │   │   ├── upload-validation.ts # 画像アップロード検証
+│   │   │   ├── upload-paths.ts  # アップロード画像の URL⇔ファイル名と Zod スキーマ（クライアントからも読む）
+│   │   │   ├── upload-storage.ts # 保存先ディレクトリ（唯一の定義）・保存・削除・X 投稿用の読み込み
 │   │   │   ├── validation.ts    # Zodバリデーション（統一済み）
-│   │   │   ├── site-config.ts   # サイトURL・名称・連絡先の定数
+│   │   │   ├── site-config.ts   # サイトURL・名称・連絡先・ロゴ・運営事業者情報・発送の定型文の定数
+│   │   │   ├── metadata.ts      # ページのメタデータ（canonical・OG・X カード）を組み立てる buildPageMetadata
 │   │   │   ├── navigation.ts    # ヘッダー・スマホメニュー・フッター共通のリンク定義
 │   │   │   ├── x-client.ts      # X API クライアント
-│   │   │   ├── auth.ts          # NextAuth初期化
+│   │   │   ├── auth.config.ts   # NextAuth共通設定（Cookie・JWT・pages・JWT→session）。middleware も使うので DB 等を import しない
+│   │   │   ├── auth.ts          # NextAuth初期化（providers・PrismaAdapter・DBを使うcallback）
 │   │   │   └── db.ts            # Prismaクライアント
 │   │   ├── __tests__/       # Vitest
-│   │   └── theme/           # MUIテーマ設定
-│   ├── middleware.ts        # 管理ページの認証・権限チェック
-│   ├── auth.config.ts       # NextAuth設定（providers, callbacks）
+│   │   ├── theme/           # MUIテーマ設定
+│   │   └── middleware.ts    # 管理ページの認証・権限チェック（src/app があるので src 直下に置く。直下以外では読み込まれない）
 │   ├── prisma/              # Prismaスキーマ・migration・シード
 │   ├── scripts/             # create-admin.sh（管理者ユーザー作成）
 │   └── public/              # 静的ファイル
@@ -84,8 +88,8 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 cd next
 yarn dev              # 開発サーバー（webpack。Turbopack は Google Fonts の新URL形式を処理できず無効化）
 yarn build            # プロダクションビルド
-yarn lint             # ESLint
-yarn typecheck        # 型チェック (.next を再生成してから実行)
+yarn lint             # ESLint（flat config: eslint.config.mjs。src とルート直下の設定・scripts・prisma/seed.js を検査）
+yarn typecheck        # 型チェック (.next を再生成してから実行。src とルート直下の *.ts が対象)
 yarn test             # Vitest
 yarn create:admin     # 管理者ユーザーを対話形式で作成
 
@@ -131,7 +135,7 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 | `/gallery-manage` | ギャラリー管理 |
 | `/works-manage` | 互換URL（`next.config.ts` の redirects で `/gallery-manage` へリダイレクト） |
 | `/news` | お知らせ管理（公開ページでの表示はない） |
-| `/x-post` | X（旧Twitter）への手動投稿（**ADMIN のみ**。外部発信で取り消せないため EDITOR 不可） |
+| `/x-post` | X（旧Twitter）への手動投稿（**ADMIN のみ**。外部発信で取り消せないため EDITOR 不可。middleware・ページ・API の各層で ADMIN を確認し、Nginx の管理エリアIP制限にも `/x-post`・`/api/x/post` を含める） |
 
 ## Database Models
 
@@ -200,9 +204,11 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 API の認可とJSON検証は `src/lib/api-utils.ts` の `parseEditorJson` / `parseAdminJson` を使う。
 
 ### 管理エリアの防御（多層）
-1. Nginx: `ADMIN_ALLOWED_IPS` による IP 制限
-2. `next/middleware.ts`: `/products-manage` `/gallery-manage` `/news` で未認証はログインへ、権限不足はトップへ
-3. ページ・API 側の `requireAdmin` / `requireEditor` 等による認可
+1. Nginx: `ADMIN_ALLOWED_IPS` による IP 制限（管理ページ・`/api/x/post`・ログイン/登録・認証API 等。未設定なら制限なし）
+2. `next/src/middleware.ts`: `MANAGE_ROUTES`（`src/lib/manage-routes.ts`）の表で判定し、未認証はログインへ、権限不足はトップへ。`/products-manage` `/gallery-manage` `/news` は ADMIN/EDITOR、`/x-post` は ADMIN のみ。Edge ランタイムで動くので `src/lib/auth.config.ts`（DB なし）だけで NextAuth を作り、JWT Cookie を読む
+3. ページ側の `requireEditorPage` / `requireAdminPage`（`src/lib/admin-auth.ts`、リダイレクト）と API 側の `requireEditor` / `requireAdmin`（`src/lib/api-utils.ts`、エラー応答）による認可
+
+管理ページを増やすときは `MANAGE_ROUTES`・middleware の `config.matcher`（静的リテラルのみ可。表との一致は `src/__tests__/middleware.test.ts` が確認）・`nginx/docker-entrypoint.sh` の管理エリアの location・ページのガードをそろえる。セッション Cookie の名前・ドメイン（SSO）・JWT の有効期限は `auth.config.ts` にだけ書く（middleware と本体で食い違うと middleware がセッションを読めない）。
 
 ### Validation
 - Zodスキーマに統一 (`src/lib/validation.ts`、レビューコメントは `src/lib/review-validation.ts`)
@@ -227,7 +233,8 @@ API の認可とJSON検証は `src/lib/api-utils.ts` の `parseEditorJson` / `pa
 - `src/app/robots.ts` と `src/app/sitemap.ts` が正本（App Router Metadata Route）
 - `public/robots.txt` / `public/sitemap*.xml` の静的生成物は使用しない
 - sitemapはリクエスト時に公開商品をDBから取得し、静的ページと合わせて返す
-- 構造化データ（JSON-LD）は `src/lib/structured-data.ts` で組み立て、`src/lib/json-ld.ts` でエスケープして埋め込む
+- 構造化データ（JSON-LD）は `src/lib/structured-data.ts` で組み立て（Organization・Product・BreadcrumbList）、`<JsonLd data>`（`src/components/JsonLd.tsx`、`src/lib/json-ld.ts` でエスケープ）で埋め込む
+- ページのメタデータは `buildPageMetadata()`（`src/lib/metadata.ts`）で組み立てる。ルートレイアウトには canonical・og:url・og:title を置かない（置くと、指定していないページがトップの値を引き継ぐ。#417）。noindex のページは `noindex: true` で canonical を出さない
 
 ### Styling
 - MUIコンポーネント + カスタムテーマ (`src/theme/`)
@@ -275,5 +282,6 @@ worktree はコード編集・レビュー・`yarn lint` / `yarn test` / `yarn b
   - `main` への push: 上記に加え、GHCR へイメージを push して本番サーバーへデプロイ。デプロイは旧アプリを止める前に、新イメージで prisma CLI が起動できるかを確認する（#381）
 - 本番イメージの `node_modules` は standalone 出力の最小構成。migration 用の prisma CLI とその依存は `next/scripts/collect-prisma-cli-deps.js` がビルド時に集めてコピーし、イメージのビルドで CLI の起動確認を行う（#381）
 - 依存関係の更新は Dependabot（`.github/dependabot.yml`）が毎週月曜に PR を立てる。フレームワーク（Next / React / MUI / Prisma）のメジャー更新と MySQL のマイナー更新は自動提案させておらず、手動で計画して上げる
-- `deploy_production.yml` の `services.mysql.image` は Dependabot の対象外なので、compose 側の MySQL を上げたら手で合わせる
+- `deploy_production.yml` の `services.mysql.image` は Dependabot の対象外なので、compose 側の MySQL を上げたら同じ PR で合わせる。ずれていると CI の「Check version pins are in sync」が失敗する（#432）
+- Node の版は `next/.nvmrc` が正本（CI の setup-node が `node-version-file` で読む）。`next/Dockerfile` の `FROM node:<major>-alpine`・`package.json` の `engines.node`・`@types/node` のメジャーを合わせる。ずれは同じ CI ステップが検出する（#432）
 - `next/package.json` の `resolutions` は、依存元が古い版を固定していて Dependabot では直せない脆弱性の上書き（#394）: `postcss`（`next` が 8.4.31 を固定）と `@typescript-eslint/typescript-estree` 配下の `minimatch`（9 系に修正版がない）。依存元が新しい版を要求するようになったら外す
