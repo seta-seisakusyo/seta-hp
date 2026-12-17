@@ -40,6 +40,12 @@ if grep -n 'setaseisakusyo' "$PROJECT_DIR/fail2ban/jail.local" "$PROJECT_DIR/log
 fi
 echo "ok - fail2ban・logwatch に旧ドメインの直書きがない"
 
+# 2b. logwatch は件名を MIME エンコードしないので、ASCII 以外を含めると文字化けする（#477）
+if tr -d '\r' < "$PROJECT_DIR/logwatch/logwatch.conf" | grep '^Subject' | LC_ALL=C grep -q '[^ -~]'; then
+  fail "logwatch.conf の Subject に ASCII 以外の文字があります"
+fi
+echo "ok - logwatch の件名は ASCII のみ"
+
 # 3. 未設定・不正な通知先では止める（sed に差し込めない文字を含む値も）
 for bad in "" "not-an-email" "a|b@example.org" "a&b@example.org"; do
   printf 'NOTIFY_EMAIL=%s\n' "$bad" > "$TMP_DIR/bad.env"

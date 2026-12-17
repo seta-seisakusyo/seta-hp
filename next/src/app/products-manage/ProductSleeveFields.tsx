@@ -1,7 +1,12 @@
 "use client";
 
 import { Box, Button, TextField, Typography } from "@mui/material";
-import type { SleeveForm, SleeveTextKey } from "@/lib/product-sleeve-form";
+import {
+  emptySleeveForm,
+  hasSleeveContent,
+  type SleeveForm,
+  type SleeveTextKey,
+} from "@/lib/product-sleeve-form";
 
 interface Props {
   value: SleeveForm;
@@ -60,9 +65,16 @@ export default function ProductSleeveFields({ value, onChange }: Props) {
           </Button>
         </Box>
       )}
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-        スリーブ名を空にすると、商品ページの「対応スリーブ」欄は表示されません
-      </Typography>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mt: 1, flexWrap: "wrap" }}>
+        <Typography variant="caption" color="text.secondary">
+          対応スリーブを外すときは「対応スリーブの登録を外す」を押してください（スリーブ名だけを空にしては保存できません）
+        </Typography>
+        {hasSleeveContent(value) && (
+          <Button size="small" color="error" onClick={() => onChange(emptySleeveForm())}>
+            対応スリーブの登録を外す
+          </Button>
+        )}
+      </Box>
     </Box>
   );
 }

@@ -298,6 +298,12 @@ export const ProductCreateSchema = z.object({
 
 export const ProductUpdateSchema = ProductCreateSchema.partial().extend({
   id: idSchema,
+  // 編集を始めた時点の更新日時（一覧の updatedAt）。DB と違えば上書きせず 409 にする（#460）。
+  // 古い画面のまま保存すると、別タブや設計ツールでの変更・画像の差し替えを巻き戻すため必須にする。
+  expectedUpdatedAt: z.iso.datetime({
+    offset: true,
+    error: "編集を始めた時点の情報がありません。画面を再読み込みしてから編集し直してください",
+  }),
 });
 
 /**

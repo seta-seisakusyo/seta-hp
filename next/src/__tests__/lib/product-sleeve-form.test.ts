@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   emptySleeveForm,
+  hasSleeveContent,
   numberOrNull,
+  sleeveRemovalIssue,
   toSleeveForm,
   toSleevePayload,
   type SleeveForm,
@@ -48,7 +50,82 @@ describe("toSleeveForm", () => {
   });
 });
 
+// スリーブ名の消し忘れで、画面が「保存しても残る」と案内した画像などを黙って消さない（#462）。
+describe("sleeveRemovalIssue", () => {
+  it("新規で全欄未入力ならそのまま保存できる（対応スリーブなし）", () => {
+    expect(hasSleeveContent(emptySleeveForm())).toBe(false);
+    expect(sleeveRemovalIssue(emptySleeveForm())).toBeNull();
+    expect(toSleevePayload(emptySleeveForm())).toBeNull();
+  });
+
+  it("名前があれば止めない", () => {
+    expect(sleeveRemovalIssue(toSleeveForm(designerSleeve))).toBeNull();
+  });
+
+  it("設計ツール由来のデータで名前だけを空（空白のみを含む）にしたら、消える画像・ほかの対応スリーブ・入力を示して止める", () => {
+    for (const name of ["", "   "]) {
+      const issue = sleeveRemovalIssue({ ...toSleeveForm(designerSleeve), name });
+      expect(issue).toContain("スリーブの画像 2 枚");
+      expect(issue).toContain("ほかの対応スリーブ 1 種類（スモールスリーブ）");
+      expect(issue).toContain("メーカー・寸法・枚数・値引き額の入力");
+      expect(issue).toContain("対応スリーブの登録を外す");
+    }
+  });
+
+  it("商品画像と共有しているスリーブ画像も、消える対象として数える", () => {
+    const shared = { ...designerSleeve, images: ["/uploads/product-main.webp"], alternatives: [] };
+    const form = { ...toSleeveForm(shared), name: "", maker: "", widthMm: "", heightMm: "", thicknessMm: "", count: "", discount: "" };
+    expect(sleeveRemovalIssue(form)).toContain("スリーブの画像 1 枚");
+  });
+
+  it("ほかの対応スリーブだけが残っていても止める", () => {
+    const form = { ...emptySleeveForm(), alternatives: designerSleeve.alternatives };
+    expect(hasSleeveContent(form)).toBe(true);
+    expect(sleeveRemovalIssue(form)).toContain("ほかの対応スリーブ 1 種類");
+  });
+
+  it("名前を消し忘れてメーカーなどだけが入っていても止める", () => {
+    expect(sleeveRemovalIssue({ ...emptySleeveForm(), maker: "河島製作所" })).toContain("メーカー・寸法・枚数・値引き額の入力");
+    expect(sleeveRemovalIssue({ ...emptySleeveForm(), discount: " 300 " })).not.toBeNull();
+  });
+
+  it("「画像とほかの対応スリーブを外す」だけでは、残った入力があるので止める", () => {
+    const form = { ...toSleeveForm(designerSleeve), images: [], alternatives: [], name: "" };
+    const issue = sleeveRemovalIssue(form);
+    expect(issue).not.toContain("スリーブの画像");
+    expect(issue).toContain("メーカー・寸法・枚数・値引き額の入力");
+  });
+
+  it("名前だけが登録されたスリーブで名前を空にしても、解除ボタンを出したまま保存を止める", () => {
+    const nameOnly: ProductSleeve = {
+      name: "フルプロテクトスリーブ", maker: null, widthMm: null, heightMm: null,
+      thicknessMm: null, count: null, discount: null, images: [], alternatives: [],
+    };
+    const form = { ...toSleeveForm(nameOnly), name: "" };
+    expect(hasSleeveContent(form)).toBe(true);
+    expect(sleeveRemovalIssue(form)).toContain("登録済みの対応スリーブ「フルプロテクトスリーブ」");
+    expect(sleeveRemovalIssue({ ...form, name: "  " })).not.toBeNull();
+  });
+
+  it("「対応スリーブの登録を外す」の後に新しい名前を入れれば、そのまま保存できる", () => {
+    const replaced = { ...emptySleeveForm(), name: "新しいスリーブ" };
+    expect(sleeveRemovalIssue(replaced)).toBeNull();
+    expect(toSleevePayload(replaced)).toMatchObject({ name: "新しいスリーブ", images: [], alternatives: [] });
+  });
+
+  it("編集前の登録の有無は API に送らない", () => {
+    expect(toSleevePayload(toSleeveForm(designerSleeve))).not.toHaveProperty("registeredName");
+  });
+
+  it("「対応スリーブの登録を外す」で全部を空にすれば、登録を消す null を送れる", () => {
+    const cleared = emptySleeveForm();
+    expect(sleeveRemovalIssue(cleared)).toBeNull();
+    expect(toSleevePayload(cleared)).toBeNull();
+  });
+});
+
 describe("toSleevePayload", () => {
+  // 画面からの保存では先に sleeveRemovalIssue で止めるので、ここに来るのは全部空のとき（#462）。
   it("名前が空（空白のみを含む）なら登録を消す null を送る", () => {
     expect(toSleevePayload(emptySleeveForm())).toBeNull();
     expect(toSleevePayload({ ...toSleeveForm(designerSleeve), name: "   " })).toBeNull();
