@@ -104,7 +104,7 @@ services:
   certbot:
     # nginx と同じ理由で版を固定する（タグなし＝latest は一度取得した古い版が使われ続け、
     # 版も記録に残らない）。更新は Dependabot（docker-compose）が提案する。
-    image: certbot/certbot:v5.9.0
+    image: certbot/certbot:v5.11.0
     container_name: certbot
     logging: *default-logging
     profiles:
