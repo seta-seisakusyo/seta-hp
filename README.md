@@ -24,6 +24,7 @@ Next.js 15 (App Router) + MUI + Prisma + MySQL で構成されたフルスタッ
 - [セキュリティ](#セキュリティ)
 - [本番デプロイ](#本番デプロイ)
 - [運用スクリプト](#運用スクリプト)
+- [バックアップと復元](#バックアップと復元)
 - [旧ドメインをやめるときの手順](#旧ドメインをやめるときの手順)
 
 ## クイックスタート
@@ -468,7 +469,10 @@ Error response from daemon: Get "https://ghcr.io/v2/": denied: denied
 | スクリプト | 説明 |
 |-----------|------|
 | `scripts/renew-ssl.sh` | SSL 証明書の更新（1日2回のcronで実行） |
-| `scripts/backup-db.sh` | EC / Designer DB バックアップ（14日間保持、DBごとに最低3件） |
+| `scripts/backup-db.sh` | EC / Designer DB とアップロード画像のバックアップ（14日間保持、種類ごとに最低3件） |
+| `scripts/pull-backup.sh` | **手元のパソコンで実行**。本番のバックアップを取りに行き、サイズと SHA-256 を確かめて保存する。毎日の実行は `scripts/windows/register-pull-backup.ps1` で登録 |
+| `scripts/test-restore.sh` | バックアップを使い捨ての MySQL に戻して、件数と画像の参照を確認する（本番 DB には触れない） |
+| `scripts/check-upload-refs.sh` | DB が参照している画像（商品・対応スリーブ・作品）がファイルとして揃っているかを確認する（読み取りのみ） |
 | `scripts/monitor.sh` | EC / Designer のComposeサービス・外部経路・TLS証明書の残日数を監視 |
 | `scripts/setup-monitoring.sh` | 監視環境セットアップ（logrotate の導入を含む） |
 | `scripts/setup-logrotate.sh` | `logrotate/seta-hp` を `/etc/logrotate.d/` へ導入。同じログを対象にした既存設定は、そのログだけなら退避し、ほかのログも含む（引用符付き・ワイルドカードも判定）なら何も変更せず停止。include を含む設定は退避しない。全件を検査してから動かし、導入後に既存設定を含む全体を検証して、新しいエラーが出たら元に戻す |
@@ -519,6 +523,80 @@ Designerが別パスの場合は `DESIGNER_PROJECT_DIR`、`DESIGNER_ENV_FILE`、
   通知先を変えたら `sudo bash scripts/setup-monitoring.sh` を再実行してください（デプロイは設定ファイルを同期するだけです）
 - `monitor.sh` は `MONITOR_ALERT_TO` → `NOTIFY_EMAIL` → `CONTACT_TO_EMAIL` → `SMTP_USER` の順に宛先を決めます
 - certbot の `--email` にも使います（ACME アカウントを新しく作るときだけ使われます）
+
+## バックアップと復元
+
+`backup-db.sh` が毎日 4:00 に `backups/`（リポジトリ直下）へ次の3種類を作ります（#464）。
+同じ回の実行は同じ時刻印になるので、DB と画像を組で戻せます。
+
+| ファイル | 中身 |
+|----------|------|
+| `ec_<DB名>_<時刻>.sql.gz` | EC サイトの DB（商品・作品・お知らせ・問い合わせ・ユーザー） |
+| `uploads_<時刻>.tar.gz` | アップロード画像（`uploads/`）。DB は画像を URL で参照するだけなので、DB と組で必要 |
+| `designer_<DB名>_<時刻>.sql.gz` | 設計ツール（Designer）の DB |
+
+- 保持は14日、種類ごとに最低3件。画像を含めない場合だけ `BACKUP_UPLOADS=0`
+- `monitor.sh` が種類ごとに最新のバックアップの古さを見て、26時間を超えたら通知します
+  （`MONITOR_BACKUP_MAX_HOURS` で変更、`0` で無効）。導入直後は画像の tar がまだないので、
+  一度 `sudo bash scripts/backup-db.sh` を手で実行してください
+- サーバーごと失っても戻せるよう、手元のパソコンが毎日写しを取りに行きます（下記）
+
+### 手元のパソコンへの写し
+
+サーバーごと失っても戻せるよう、手元のパソコンが毎日 `scripts/pull-backup.sh` でバックアップを取りに行きます。
+サーバーには外部の鍵を置かず、手元の ssh 設定（`Host setaHP-main`）で読むだけです。
+
+- 保存先は `%USERPROFILE%\seta-hp-backups`（`PULL_DEST` で変更）。30日を過ぎたものは消し、種類ごとに新しい3件は残します
+- 更新から10分たったファイルだけを取り、サイズと SHA-256 がサーバーと一致した時だけ置きます。ログは保存先の `pull.log`
+- 取り込めたらサーバーの `backups/.pull-status` に記録し、`monitor.sh` が **7日（168時間）取り込みがない**と通知します
+  （`MONITOR_PULL_MAX_HOURS`、`0` で無効。記録がまだなければ監視しません）
+- DB には問い合わせの個人情報やパスワードのハッシュが入るので、パソコンはディスクの暗号化（BitLocker / デバイスの暗号化）を有効にしておく
+- 手元のディスクが壊れると写しも失うので、ときどき外付けのディスク等へもコピーしておくと安心です
+
+#### 初回の準備（Windows）
+
+1. Git Bash で `ssh setaHP-main true` がパスワードなしで通ることを確かめる
+2. 一度手で実行する: `bash scripts/pull-backup.sh`
+3. 毎日の実行を登録する（管理者権限は不要）:
+   `powershell -ExecutionPolicy Bypass -File scripts\windows\register-pull-backup.ps1`
+   既定は毎日 12:30。その時刻にパソコンが止まっていたら次の起動時に実行します。時刻は `-At 21:00`、削除は `-Unregister`
+
+#### 手元から戻すとき
+
+`seta-hp-backups` から同じ時刻印の `ec_…`・`uploads_…`・`designer_…` を選び、サーバーの `backups/` へ送ってから
+下の「復元の確認」「本番へ戻す手順」と同じように使います（サーバーを作り直した時は、先にリポジトリと `.env` を用意する）。
+
+```bash
+scp ~/seta-hp-backups/*_<時刻印>.* setaHP-main:seta-hp/backups/
+```
+
+### 復元の確認（月1回程度）
+
+本番 DB には触れず、使い捨ての MySQL コンテナ（ネットワークなし）に戻して確認します。
+
+```bash
+sudo bash scripts/test-restore.sh --db backups/ec_app_db_<時刻>.sql.gz
+# 画像の tar は同じ時刻印のものを自動で使う。別のものは --uploads で指定
+```
+
+件数・最後に適用された migration・画像の参照の欠けを表示し、終わったらコンテナと一時ファイルを消します。
+動いている本番の画像の欠けだけを見るときは `bash scripts/check-upload-refs.sh`（読み取りのみ）。
+
+### 本番へ戻す手順
+
+1. 戻す前に今の状態を `sudo bash scripts/backup-db.sh` で残す
+2. アプリを止める: `docker compose stop next`
+3. DB を戻す:
+   ```bash
+   gunzip -c backups/ec_app_db_<時刻>.sql.gz | docker exec -i mysql_db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"'
+   ```
+4. 画像を戻す（今の `uploads/` は別名で残す）:
+   ```bash
+   sudo mv uploads uploads.before-restore && sudo tar -C . -xzf backups/uploads_<時刻>.tar.gz
+   ```
+5. アプリを起動: `docker compose up -d next`。バックアップより後に追加された migration は自動では当たらないので、
+   必要なら `docker exec next_app node node_modules/prisma/build/index.js migrate deploy` を実行する
+6. `bash scripts/check-upload-refs.sh` で欠けがないことを確かめてから `uploads.before-restore` を消す
 
 ## 旧ドメインをやめるときの手順
 

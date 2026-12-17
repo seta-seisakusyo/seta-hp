@@ -13,20 +13,93 @@ import {
 import { getProductCategoryLabel } from "@/lib/constants/categories";
 import { parseTags, type ProductGridItem } from "@/lib/types/product";
 import { formatRefNumber } from "@/lib/format";
+import { catalogAllHref, type CatalogFilter, type CatalogState } from "@/lib/product-catalog";
 
 interface Props {
   products: ProductGridItem[];
+  filter: CatalogFilter;
+  /** 絞り込み前の公開商品の件数 */
+  totalCount: number;
+  state: CatalogState;
 }
 
-const ProductsGrid: React.FC<Props> = ({ products }) => {
+const SHOW_ALL_LINK_SX = {
+  display: "inline-flex",
+  alignItems: "center",
+  minHeight: 40,
+  px: 2,
+  borderRadius: "999px",
+  border: "1px solid",
+  borderColor: "divider",
+  color: "text.primary",
+  fontSize: "13px",
+  fontWeight: 600,
+  textDecoration: "none",
+  "&:hover": { borderColor: "primary.main", color: "primary.main" },
+} as const;
 
-  if (products.length === 0) {
+function ShowAllLink({ filter, totalCount }: { filter: CatalogFilter; totalCount: number }) {
+  return (
+    <Box component={Link} href={catalogAllHref(filter)} sx={SHOW_ALL_LINK_SX}>
+      すべての商品を見る（{totalCount}点）
+    </Box>
+  );
+}
+
+/** 絞り込みの状態（分類名・件数・解除リンク）。絞り込みがなければ出さない */
+function FilterBar({ filter, count, totalCount }: { filter: CatalogFilter; count: number; totalCount: number }) {
+  if (!filter.category && !filter.unknownCategory) return null;
+  return (
+    <Box
+      role="status"
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        gap: 1.5,
+        mb: { xs: 2.5, md: 3.5 },
+        pb: 2,
+        borderBottom: "1px solid",
+        borderColor: "divider",
+      }}
+    >
+      <Box sx={{ fontSize: "14px", color: "text.secondary" }}>
+        {filter.category ? (
+          <>
+            分類: <Box component="strong" sx={{ color: "text.primary" }}>{filter.category.label}</Box>（{count}点）
+          </>
+        ) : (
+          "指定された分類は見つかりませんでした。すべての商品を表示しています。"
+        )}
+      </Box>
+      {filter.category && <ShowAllLink filter={filter} totalCount={totalCount} />}
+    </Box>
+  );
+}
+
+const ProductsGrid: React.FC<Props> = ({ products, filter, totalCount, state }) => {
+
+  if (state === "catalog-empty") {
     return <EmptyState title="商品を準備中" description="標準ラインナップを準備しています。" />;
+  }
+
+  // 分類だけが0件。カタログ全体が準備中に見えないよう、分類名と全件への戻り方を出す（#466）
+  if (state === "category-empty" && filter.category) {
+    return (
+      <EmptyState
+        eyebrow={filter.category.label}
+        title="この分類の商品は準備中です"
+        description={`「${filter.category.label}」の商品は現在掲載していません。ほかの商品は掲載中です。`}
+        action={<ShowAllLink filter={filter} totalCount={totalCount} />}
+      />
+    );
   }
 
   return (
     <Box component="section" sx={{ py: { xs: 4, md: 6 } }}>
       <SectionContainer>
+        <FilterBar filter={filter} count={products.length} totalCount={totalCount} />
         <Box
           sx={{
             display: "grid",
