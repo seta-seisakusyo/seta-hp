@@ -145,6 +145,10 @@ jobs:
       - name: Test notification and certificate settings
         run: bash scripts/test-notify-config.sh
 
+      # バックアップ・復元確認で使う、DB の画像参照とファイルの突き合わせ（#464）
+      - name: Test upload reference check
+        run: bash scripts/test-check-upload-refs.sh
+
       - name: Validate logrotate configuration
         run: |
           sudo apt-get install -y -qq logrotate >/dev/null
