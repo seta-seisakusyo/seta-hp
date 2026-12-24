@@ -197,7 +197,8 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npx prisma db seed # 管理者ユーザーを
 - `/api/x/post`: X への投稿（POST, ADMIN のみ, レート制限あり）。`X_API_KEY` / `X_API_SECRET` / `X_ACCESS_TOKEN` / `X_ACCESS_TOKEN_SECRET` 未設定時は 503
 - `/api/review-comments`（`[id]`, `[id]/replies` を含む）: 社内レビューコメントCRUD（レート制限あり）。`NEXT_PUBLIC_ENABLE_COMMENTS=true` 以外では 404
 - `/api/auth/verify-admin`: nginx `auth_request` 用の管理者検証（Designer SSO）。ADMIN なら 200＋身元ヘッダー。`SSO_VERIFY_ENABLED=1` の時のみ有効で、未設定なら常に 403
-- `/api/health`: ヘルスチェック（GET, 常に `{ status: "ok" }`）
+- `/api/health`: 生存確認（GET, 常に `{ status: "ok" }`）。コンテナの healthcheck 用で、DB は見ない（DB の一時障害でアプリまで異常扱いにしないため）
+- `/api/health/ready`: アプリから商品 DB を読めるかの確認（GET, 正常 200 / 接続失敗・3秒超過・テーブルや列の不足は 503）。商品0件は正常。デプロイ判定と `monitor.sh` が使う。理由は応答に出さず、アプリのログに `Readiness check failed: <理由>` と残す（#473）
 - `/api/integrations/designer/products`: 設計ツールからの商品登録（#322）。`Authorization: Bearer <DESIGNER_API_SECRET>` で認証するサーバー間通信専用で、nginx は外部から通さない（designer-backend が Docker ネットワーク内の `next_app:3000` を直接呼ぶ）。multipart で `payload`（JSON）・`images`（商品画像）・`sleeve_images`（スリーブ画像）を受け取る。`payload.sleeve` の画像は `file:番号` で `sleeve_images` の何番目かを指し、保存した URL に置き換える（送られていない番号なら 400）。`file:` の指定は管理画面の API では受け付けない
   - POST（multipart: `payload` JSON ＋ `images` ファイル）: `designerDesignId` で照合して作成または更新。新規は必ず非公開、更新では公開状態を変えない。画像を送った時だけ差し替える
   - GET `?designerDesignId=`: 紐づく商品の ID と公開状態
