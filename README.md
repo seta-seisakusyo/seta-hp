@@ -243,7 +243,8 @@ npx prisma db seed    # シードデータ投入
 | GET/POST | `/api/review-comments` | 社内レビューコメント一覧・作成 | 開発環境のみ有効 / レート制限あり |
 | PATCH/DELETE | `/api/review-comments/[id]` | 社内レビューコメントの状態変更・削除 | 開発環境のみ有効 / レート制限あり |
 | POST/DELETE | `/api/review-comments/[id]/replies` | 社内レビュー返信の作成・削除 | 開発環境のみ有効 / レート制限あり |
-| GET | `/api/health` | ヘルスチェック | - |
+| GET | `/api/health` | 生存確認（DB は見ない。コンテナの healthcheck 用） | - |
+| GET | `/api/health/ready` | 商品 DB を読めるかの確認（読めなければ 503。デプロイ判定・監視用） | - |
 
 ## データベースモデル
 
@@ -473,7 +474,7 @@ Error response from daemon: Get "https://ghcr.io/v2/": denied: denied
 | `scripts/pull-backup.sh` | **手元のパソコンで実行**。本番のバックアップを取りに行き、サイズと SHA-256 を確かめて保存する。毎日の実行は `scripts/windows/register-pull-backup.ps1` で登録 |
 | `scripts/test-restore.sh` | バックアップを使い捨ての MySQL に戻して、件数と画像の参照を確認する（本番 DB には触れない） |
 | `scripts/check-upload-refs.sh` | DB が参照している画像（商品・対応スリーブ・作品）がファイルとして揃っているかを確認する（読み取りのみ） |
-| `scripts/monitor.sh` | EC / Designer のComposeサービス・外部経路・TLS証明書の残日数を監視 |
+| `scripts/monitor.sh` | EC / Designer のComposeサービス・外部経路・アプリからの商品DB接続（`/api/health/ready`）・TLS証明書の残日数を監視 |
 | `scripts/setup-monitoring.sh` | 監視環境セットアップ（logrotate の導入を含む） |
 | `scripts/setup-logrotate.sh` | `logrotate/seta-hp` を `/etc/logrotate.d/` へ導入。同じログを対象にした既存設定は、そのログだけなら退避し、ほかのログも含む（引用符付き・ワイルドカードも判定）なら何も変更せず停止。include を含む設定は退避しない。全件を検査してから動かし、導入後に既存設定を含む全体を検証して、新しいエラーが出たら元に戻す |
 | `scripts/cleanup-images.sh` | デプロイ後の古いアプリイメージ削除（異なるイメージIDで直近3世代＋現行・直前の版を保持） |

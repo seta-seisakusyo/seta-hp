@@ -1,6 +1,6 @@
 #!/bin/bash
 # 自己ホスト型 監視＆アラート
-# - コンテナ稼働/health、サイト到達(end-to-end)、TLS証明書の残日数、バックアップの鮮度、ディスク、メモリをチェック
+# - コンテナ稼働/health、サイト到達(end-to-end)、アプリからのDB接続、TLS証明書の残日数、バックアップの鮮度、ディスク、メモリをチェック
 # - 異常時に管理者へメール通知（HPの SMTP=next/.env を利用、python3 smtplib）
 # - 同一問題の連続通知はクールダウンで抑止
 # - コンテナの自動復旧は各 compose の restart:unless-stopped に委ねる
@@ -18,6 +18,8 @@ MEM_MIN_MB="${MONITOR_MEM_MIN_MB:-120}"             # 空きメモリの警告�
 HEALTH_SKIP="${MONITOR_HEALTH_SKIP:-nginx_proxy}"   # サイト到達で別途判定するコンテナ
 EXPECTED_CONTAINERS="${MONITOR_CONTAINERS:-next_app nginx_proxy mysql_db}"
 SITE_URL="${MONITOR_SITE_URL:-https://kaza-love.com/api/health}"
+# アプリから商品DBを読めるか（#473）。経路の異常と区別するため、Nginxを通さずアプリへ直接問い合わせる。空で無効
+READY_URL="${MONITOR_READY_URL-http://127.0.0.1:2999/api/health/ready}"
 CERT_HOST="${MONITOR_CERT_HOST:-kaza-love.com}"      # TLS証明書を実測する対象ホスト
 CERT_MIN_DAYS="${MONITOR_CERT_MIN_DAYS:-20}"         # 証明書残日数の警告閾値(日)。0で無効
 MONITOR_DESIGNER="${MONITOR_DESIGNER:-1}"
@@ -131,6 +133,16 @@ probe_http "$SITE_URL"
 [ "$HTTP_CODE" = "200" ] || add \
   "サイト($SITE_URL)が異常 (HTTP $HTTP_CODE${HTTP_DETAIL:+ / $HTTP_DETAIL})" \
   "サイト($SITE_URL)が異常 (HTTP $HTTP_CODE)"
+if [ -n "$READY_URL" ]; then
+  probe_http "$READY_URL"
+  case "$HTTP_CODE" in
+    200) : ;;
+    503) add "アプリから商品DBを読めない ($READY_URL, HTTP 503)。理由は docker logs next_app の「Readiness check failed」を参照" ;;
+    *) add \
+         "アプリのDB接続を確認できない ($READY_URL, HTTP $HTTP_CODE${HTTP_DETAIL:+ / $HTTP_DETAIL})" \
+         "アプリのDB接続を確認できない (HTTP $HTTP_CODE)" ;;
+  esac
+fi
 if [ "$MONITOR_DESIGNER" != "0" ]; then
   # Designerはゲートで未ログイン時302。502/000等なら異常。
   probe_http "$DESIGNER_URL"
@@ -227,7 +239,7 @@ fi
 # IMAGE_TAG はそのままこのスクリプト自身の版を指す。HEADはcheckout -- で動かないので使わない。
 deployed_tag="$(grep -m1 '^IMAGE_TAG=' "$PROJECT_DIR/.env" 2>/dev/null | cut -d= -f2)"
 host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
-monitor_targets="$SITE_URL"
+monitor_targets="$SITE_URL${READY_URL:+ , $READY_URL}"
 [ "$MONITOR_DESIGNER" != "0" ] && monitor_targets="$monitor_targets , $DESIGNER_URL"
 context="【検知時刻】     $ts
 【ホスト】       $(hostname) (${host_ip:-IP不明})
