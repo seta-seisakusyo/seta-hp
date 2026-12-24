@@ -317,15 +317,20 @@ jobs:
             # アプリ更新
             docker compose -f docker-compose.yml up -d --no-deps next
 
-            # ヘルスチェック（ホスト側からcurlで確認）
+            # ヘルスチェック（ホスト側からcurlで確認）。
+            # プロセスの起動だけでなく、アプリから商品DBを読めることまで確かめる（#473）。
             echo "Waiting for health check..."
             for i in $(seq 1 20); do
-              if curl -sf http://localhost:2999/api/health > /dev/null 2>&1; then
+              if curl -sf --max-time 5 http://localhost:2999/api/health/ready > /dev/null 2>&1; then
                 echo "Health check passed!"
                 break
               fi
               if [ "$i" -eq 20 ]; then
-                echo "ERROR: Health check failed after 100s."
+                if curl -sf --max-time 5 http://localhost:2999/api/health > /dev/null 2>&1; then
+                  echo "ERROR: The application is running but cannot read the product database."
+                else
+                  echo "ERROR: The application is not responding."
+                fi
                 echo "Current IMAGE_TAG: ${IMAGE_TAG}"
                 echo "Previous IMAGE_TAG: ${PREV_TAG:-none}"
                 docker compose -f docker-compose.yml logs next --tail=20
