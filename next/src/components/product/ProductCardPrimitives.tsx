@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Box } from "@mui/material";
-import Image from "next/image";
-import { isUploadedImageUrl } from "@/lib/images";
+import UploadedImage from "@/components/UploadedImage";
 import { FONT_DISPLAY, FONT_ITALIC, PHRASE_WRAP_SX } from "@/theme/themeConstants";
 
 /**
@@ -72,14 +71,7 @@ export function ProductCardMedia({
   return (
     <Box sx={{ position: "relative", aspectRatio, background, overflow: "hidden" }}>
       {src ? (
-        <Image
-          src={src}
-          alt={alt}
-          fill
-          sizes={sizes}
-          unoptimized={isUploadedImageUrl(src)}
-          style={{ objectFit: "cover" }}
-        />
+        <UploadedImage src={src} alt={alt} sizes={sizes} objectFit="cover" />
       ) : (
         placeholder && (
           <Box

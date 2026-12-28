@@ -53,7 +53,7 @@ export default function WorkCard({ work, index, onOpen }: Props) {
         <WorkImage
           src={work.image}
           alt={work.title}
-          sizes="(max-width: 600px) 100vw, (max-width: 960px) 50vw, 33vw"
+          sizes="(max-width: 600px) calc(100vw - 32px), (max-width: 960px) 50vw, (max-width: 1320px) 33vw, 440px"
         />
       ) : (
         <Box

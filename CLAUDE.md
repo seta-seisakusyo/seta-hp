@@ -50,6 +50,7 @@ seta-hp/
 │   │   │   ├── upload-validation.ts # 画像アップロード検証
 │   │   │   ├── upload-paths.ts  # アップロード画像の URL⇔ファイル名と Zod スキーマ（クライアントからも読む）
 │   │   │   ├── upload-storage.ts # 保存先ディレクトリ（唯一の定義）・保存・削除・X 投稿用の読み込み
+│   │   │   ├── upload-variants.ts # アップロード画像の縮小版の生成（#468）
 │   │   │   ├── validation.ts    # Zodバリデーション（統一済み）
 │   │   │   ├── site-config.ts   # サイトURL・名称・連絡先・ロゴ・運営事業者情報・発送の定型文の定数
 │   │   │   ├── metadata.ts      # ページのメタデータ（canonical・OG・X カード）を組み立てる buildPageMetadata
@@ -278,6 +279,7 @@ worktree はコード編集・レビュー・`yarn lint` / `yarn test` / `yarn b
 - 認証が必要なページは `/login` 経由でアクセス
 - 画像アップロードは `public/uploads` に保存する。本番ではリポジトリ直下の `uploads/` をコンテナの `/app/public/uploads` にマウントし、`/uploads/` は Nginx が直接配信する
 - バックアップは本番の `scripts/backup-db.sh`（毎日 4:00、EC・Designer の DB と画像、14日保持）。サーバー外の写しは手元のパソコンが `scripts/pull-backup.sh` で取りに行く（Windows のタスクは `scripts/windows/register-pull-backup.ps1`。サーバーには外部の鍵を置かない。#464）
+- 一覧の画像（作品・商品カード）は `UploadedImage`（`src/components/UploadedImage.tsx`）が縮小版 `/uploads-resized/<幅>/<ファイル名>` を配信する。最初の表示で WebP を作り、コンテナ内の `.next/cache/upload-variants` に置く（バックアップ対象外。デプロイで消えても作り直す）。元画像を消すと `unlinkUpload` が縮小版も消す。アニメーションなど縮小できない画像は元画像へ転送し、ギャラリーの拡大表示は常に元画像を使う（#468）
 - 使われていない画像は `/api/upload` の応答後に1日1回回収する（`src/lib/upload-sweeper.ts`）。商品（画像・対応スリーブ）と作品のどこからも参照されず24時間以上たったものだけ消し、参照確認に失敗したら何も消さない。実行記録は `uploads/.upload-sweep.json`（Nginx はドットファイルを配信しない）
 - ブランチ: `main`(本番) → `develop`(開発) → 作業ブランチ `{type}/{issue番号}`（例: `fix/101`, `feature/132`）
 - CI/CD（`.github/workflows/deploy_production.yml`）

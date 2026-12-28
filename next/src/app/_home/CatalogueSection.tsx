@@ -69,7 +69,7 @@ const CatalogueSection = ({ products }: CatalogueSectionProps) => {
                   <ProductCardMedia
                     src={p.image}
                     alt={p.name}
-                    sizes="(max-width: 960px) 100vw, 33vw"
+                    sizes="(max-width: 600px) 60vw, (max-width: 960px) 100vw, 33vw"
                     background={p.image
                       ? "#F4F4F0"
                       : "linear-gradient(150deg, #F4F4F0 0%, #E7E7E0 100%)"}

@@ -48,6 +48,25 @@ export function uploadUrlFromFileName(fileName: string): string {
   return `${UPLOAD_URL_PREFIX}${encodeURIComponent(fileName)}`;
 }
 
+/** 縮小版（#468）の公開 URL は `/uploads-resized/<幅>/<ファイル名>`。幅はここにあるものだけを作る。 */
+export const UPLOAD_VARIANT_URL_PREFIX = "/uploads-resized/";
+export const UPLOAD_VARIANT_WIDTHS = [320, 480, 640, 828, 1080, 1440, 1920] as const;
+export type UploadVariantWidth = (typeof UPLOAD_VARIANT_WIDTHS)[number];
+
+/** 縮小版を作る対象のファイル名か。保存時に付ける名前（英数字・ハイフンなど）だけを対象にする。 */
+export function hasUploadVariants(fileName: string): boolean {
+  return isSafeUploadFileName(fileName) && /^[A-Za-z0-9._-]+$/.test(fileName);
+}
+
+/** 画像 URL から縮小版の srcset を作る。アップロード画像でない・対象外の名前なら null。 */
+export function uploadVariantSrcSet(value: string): string | null {
+  const fileName = uploadFileNameFromUrl(value);
+  if (fileName === null || !hasUploadVariants(fileName)) return null;
+  return UPLOAD_VARIANT_WIDTHS
+    .map((width) => `${UPLOAD_VARIANT_URL_PREFIX}${width}/${fileName} ${width}w`)
+    .join(", ");
+}
+
 /** `/uploads/<ファイル名>` の形そのもの（クエリ・フラグメント・絶対 URL なし）か。 */
 export function isCanonicalUploadUrl(value: string): boolean {
   return value.startsWith(UPLOAD_URL_PREFIX) && !/[?#]/.test(value) && uploadFileNameFromUrl(value) !== null;
