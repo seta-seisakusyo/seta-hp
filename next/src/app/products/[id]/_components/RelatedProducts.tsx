@@ -41,7 +41,7 @@ const RelatedProducts: React.FC<Props> = ({ products }) => {
                   <ProductCardMedia
                     src={p.image}
                     alt={p.name}
-                    sizes="(max-width: 600px) 50vw, 25vw"
+                    sizes="(max-width: 960px) 50vw, 25vw"
                     aspectRatio="1 / 1"
                     placeholder={`No. ${ref}`}
                     placeholderFontSize="13px"

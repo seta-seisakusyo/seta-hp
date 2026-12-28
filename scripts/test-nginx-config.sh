@@ -162,12 +162,13 @@ run_rate_limit_probe() {
       probe GET /api/auth/session 25
       probe GET /api/email 25
       probe POST /api/email 25
+      probe GET /uploads-resized/640/a.png 40
     ' 2>/dev/null  # nginx の制限ログ（stderr）は出さない。判定は上の状態コードで行う
 }
 
 # 管理IP（127.0.0.1）: 管理画面の読み取りは何回でも通り、問い合わせ送信（POST）だけは数える。
 admin_result="$(run_rate_limit_probe "127.0.0.1")"
-for route in "GET /api/products" "GET /api/auth/session" "GET /api/email"; do
+for route in "GET /api/products" "GET /api/auth/session" "GET /api/email" "GET /uploads-resized/640/a.png"; do
   line="$(grep -F "$route:" <<< "$admin_result")"
   if grep -q " 429" <<< "$line" || grep -q " 503" <<< "$line"; then
     echo "管理IPの読み取りがレート制限に当たっています: $line" >&2

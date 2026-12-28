@@ -296,6 +296,13 @@ server {
         include /etc/nginx/conf.d/proxy_headers.inc;
     }
 
+    # アップロード画像の縮小版（#468）。ギャラリーで何枚も同時に読むため、
+    # /_next/image と同じく一般レート制限には数えない。作る幅はアプリ側で限定している。
+    location /uploads-resized/ {
+        proxy_pass http://next_app:3000;
+        include /etc/nginx/conf.d/proxy_headers.inc;
+    }
+
     # public/ 直下の静的アセット（ロゴ・favicon・og-image 等）に長期キャッシュを付与。
     # ルート直下のファイルのみに限定し、/uploads/ や /_next/static/ は侵さない。
     location ~* ^/[^/]+\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif|woff2?)\$ {

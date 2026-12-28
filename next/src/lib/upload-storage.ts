@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, unlink, writeFile } from "fs/promises";
+import { mkdir, readFile, rm, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import {
@@ -8,7 +8,13 @@ import {
   MAX_IMAGE_SIZE,
 } from "@/lib/upload-validation";
 import type { AllowedImageType } from "@/lib/image-upload-constants";
-import { isSafeUploadFileName, uploadFileNameFromUrl, uploadUrlFromFileName } from "@/lib/upload-paths";
+import {
+  isSafeUploadFileName,
+  UPLOAD_VARIANT_WIDTHS,
+  uploadFileNameFromUrl,
+  uploadUrlFromFileName,
+  type UploadVariantWidth,
+} from "@/lib/upload-paths";
 
 /**
  * アップロード画像の保存先ディレクトリ（ここが唯一の定義）。
@@ -18,20 +24,50 @@ export function getUploadDir(): string {
   return path.join(process.cwd(), "public", "uploads");
 }
 
+/** 縮小版（#468）の置き場所。作り直せるので uploads/ の外に置き、バックアップにも含めない。 */
+export function getUploadVariantDir(): string {
+  return path.join(process.cwd(), ".next", "cache", "upload-variants");
+}
+
+export function uploadVariantPath(variantDir: string, width: UploadVariantWidth, fileName: string): string {
+  return path.join(variantDir, String(width), `${fileName}.webp`);
+}
+
+/** 元画像の縮小版をすべて消す。失敗してもログに残すだけで、呼び出し元は止めない。 */
+export async function removeUploadVariants(
+  fileName: string,
+  { variantDir = getUploadVariantDir() }: { variantDir?: string } = {}
+): Promise<void> {
+  if (!isSafeUploadFileName(fileName)) return;
+  await Promise.all(UPLOAD_VARIANT_WIDTHS.map(async (width) => {
+    const variantPath = uploadVariantPath(variantDir, width, fileName);
+    try {
+      await rm(variantPath, { force: true });
+    } catch (error) {
+      console.error("縮小版の削除に失敗:", variantPath, error);
+    }
+  }));
+}
+
 type UploadDirOption = { uploadDir?: string };
 
 /**
- * 保存先のファイルを消す。消せたら true、既にない・名前が不正なら false。
+ * 保存先のファイルと、その縮小版を消す。元のファイルを消せたら true、既にない・名前が不正なら false。
  * そのほかの失敗はログに残して false を返す（後片付けで呼び出し元を止めない）。
  */
 export async function unlinkUpload(
   fileName: string,
-  { uploadDir = getUploadDir(), logLabel = "アップロード画像の削除に失敗:" }: UploadDirOption & { logLabel?: string } = {}
+  {
+    uploadDir = getUploadDir(),
+    variantDir = getUploadVariantDir(),
+    logLabel = "アップロード画像の削除に失敗:",
+  }: UploadDirOption & { variantDir?: string; logLabel?: string } = {}
 ): Promise<boolean> {
   if (!isSafeUploadFileName(fileName)) return false;
   const filePath = path.join(uploadDir, fileName);
   try {
     await unlink(filePath);
+    await removeUploadVariants(fileName, { variantDir });
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {

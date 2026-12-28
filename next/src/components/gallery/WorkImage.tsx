@@ -1,6 +1,5 @@
 import { Box } from "@mui/material";
-import Image from "next/image";
-import { isUploadedImageUrl } from "@/lib/images";
+import UploadedImage from "@/components/UploadedImage";
 
 const FALLBACK_IMAGE_BG = "#F6F6F4";
 
@@ -9,6 +8,8 @@ interface WorkImageProps {
   alt: string;
   sizes: string;
   priority?: boolean;
+  /** 縮小版を使わず元画像を出す（拡大表示用） */
+  original?: boolean;
 }
 
 /**
@@ -17,7 +18,7 @@ interface WorkImageProps {
  * ギャラリーの画像帯域が2倍になるため廃止（#199）。
  * 親要素に position: relative と寸法が必要。
  */
-export default function WorkImage({ src, alt, sizes, priority }: WorkImageProps) {
+export default function WorkImage({ src, alt, sizes, priority, original }: WorkImageProps) {
   return (
     <Box
       sx={{
@@ -27,14 +28,13 @@ export default function WorkImage({ src, alt, sizes, priority }: WorkImageProps)
         backgroundImage: `linear-gradient(180deg, ${FALLBACK_IMAGE_BG} 0%, rgba(255,255,255,0.45) 100%)`,
       }}
     >
-      <Image
+      <UploadedImage
         src={src}
         alt={alt}
-        fill
         sizes={sizes}
+        objectFit="contain"
         priority={priority}
-        unoptimized={isUploadedImageUrl(src)}
-        style={{ objectFit: "contain", objectPosition: "center center" }}
+        original={original}
       />
     </Box>
   );

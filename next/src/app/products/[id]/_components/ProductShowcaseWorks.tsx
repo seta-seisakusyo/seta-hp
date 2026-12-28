@@ -37,7 +37,7 @@ const ProductShowcaseWorks: React.FC<Props> = ({ works }) => {
               <ProductCardFrame hoverShadow={false}>
                 <Box sx={{ position: "relative", aspectRatio: "4 / 5", bgcolor: "background.alt" }}>
                   {work.image && (
-                    <WorkImage src={work.image} alt={work.title} sizes="(max-width: 600px) 50vw, 25vw" />
+                    <WorkImage src={work.image} alt={work.title} sizes="(max-width: 960px) 50vw, 25vw" />
                   )}
                 </Box>
                 <Box sx={{ p: 2 }}>

@@ -76,7 +76,7 @@ export default function WorkLightbox({ work, onClose }: Props) {
               border: "1px solid rgba(255,255,255,0.12)",
             }}
           >
-            <WorkImage src={work.image} alt={work.title} sizes="(max-width: 600px) 92vw, 62vh" priority />
+            <WorkImage src={work.image} alt={work.title} sizes="(max-width: 600px) 92vw, 62vh" priority original />
           </Box>
 
           <Box

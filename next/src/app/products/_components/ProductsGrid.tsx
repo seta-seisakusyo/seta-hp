@@ -124,7 +124,7 @@ const ProductsGrid: React.FC<Props> = ({ products, filter, totalCount, state }) 
                   <ProductCardMedia
                     src={p.image}
                     alt={p.name}
-                    sizes="(max-width: 600px) 100vw, (max-width: 960px) 50vw, 33vw"
+                    sizes="(max-width: 600px) 60vw, (max-width: 960px) 50vw, 33vw"
                     placeholder={`No. ${ref}`}
                     badge={(isPopular || isNew) && (
                       <Box
