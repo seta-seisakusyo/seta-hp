@@ -50,7 +50,10 @@ interface Props<T> {
   actions?: (item: T) => React.ReactNode;
   /** API側ページネーションの状態 */
   pagination?: {
+    /** 表示中の行のページ */
     page: number;
+    /** 取得中の移動先（取得中でなければ page と同じ） */
+    targetPage: number;
     totalPages: number;
     onPageChange: (page: number) => void;
   };
@@ -93,7 +96,10 @@ export default function ResourceTable<T extends { id: number }>({
   const visibleColumns = columns.filter((c) => !(isMobile && c.hideOnMobile));
   const columnCount = visibleColumns.length + (renderActions ? 1 : 0);
   const currentPage = pagination?.page ?? 1;
+  const targetPage = pagination?.targetPage ?? currentPage;
   const totalPages = pagination?.totalPages ?? 1;
+  // ページ移動中の行は、まもなく別の行に入れ替わる。押し間違いを防ぐため操作を止める
+  const movingPage = targetPage !== currentPage;
   // 初回の取得に失敗して行がない場合は「〜がありません」と誤解させないよう表を出さない
   const showTable = loading || items.length > 0 || !error;
 
@@ -121,8 +127,8 @@ export default function ResourceTable<T extends { id: number }>({
         <Box sx={{ display: "flex", justifyContent: "space-between", mb: 2 }}>
           <Button
             variant="outlined"
-            disabled={currentPage === 1}
-            onClick={() => pagination.onPageChange(currentPage - 1)}
+            disabled={targetPage === 1}
+            onClick={() => pagination.onPageChange(targetPage - 1)}
           >
             前へ
           </Button>
@@ -131,8 +137,8 @@ export default function ResourceTable<T extends { id: number }>({
           </Typography>
           <Button
             variant="outlined"
-            disabled={currentPage === totalPages}
-            onClick={() => pagination.onPageChange(currentPage + 1)}
+            disabled={targetPage >= totalPages}
+            onClick={() => pagination.onPageChange(targetPage + 1)}
           >
             次へ
           </Button>
@@ -156,7 +162,7 @@ export default function ResourceTable<T extends { id: number }>({
                 {renderActions && <TableCell align="center">操作</TableCell>}
               </TableRow>
             </TableHead>
-            <TableBody>
+            <TableBody inert={movingPage} sx={{ opacity: movingPage ? 0.5 : 1 }}>
               {loading || (refreshing && items.length === 0) ? (
                 <TableRow>
                   <TableCell colSpan={columnCount} align="center" sx={{ py: 4 }}>

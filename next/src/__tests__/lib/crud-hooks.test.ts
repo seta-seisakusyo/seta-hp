@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHookRunner, settle } from "../helpers/hooks.mjs";
 
 const state = vi.hoisted(() => ({ runner: null as ReturnType<typeof createHookRunner> | null, apiJson: vi.fn() }));
@@ -69,7 +69,7 @@ it("2ページ目から新規保存した後の再取得失敗にも保存成功
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   state.apiJson.mockResolvedValue({ products: [], total: 100 });
   const render = () => state.runner!.render(() => useCrudResource({ endpoint: "/products", listKey: "products", label: "商品" }));
-  render(); await settle(); let list = render(); list.pagination.setPage(2); render(); await settle(); list = render();
+  render(); await settle(); let list = render(); list.pagination.onPageChange(2); render(); await settle(); list = render();
   state.apiJson.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error("503"));
   expect(await list.save({ name: "saved" })).toEqual({ ok: true }); render(); await settle();
   expect(render().error).toContain("商品を保存しました"); log.mockRestore();
@@ -156,4 +156,95 @@ it("削除に失敗したら確認ダイアログを開いたまま理由を出�
   expect(deletion.target).toEqual({ id: 5, name: "X" });
   deletion.cancelDelete(); deletion = render();
   expect(deletion.dialogProps).toMatchObject({ open: false, error: null });
+});
+
+describe("一覧のページ移動（#469）", () => {
+  const PAGE_1 = { products: [{ id: 1 }], total: 120 };
+  const PAGE_2 = { products: [{ id: 51 }], total: 120 };
+  const PAGE_3 = { products: [{ id: 101 }], total: 120 };
+  const render = () => state.runner!.render(() => useCrudResource<{ id: number }, { name: string }>({ endpoint: "/products", listKey: "products", label: "商品" }));
+  const requestedPages = () => state.apiJson.mock.calls.filter(([, options]) => !options?.method)
+    .map(([url]) => Number(new URL(url, "http://localhost").searchParams.get("page")));
+  /** 1ページ目を表示した状態から始める */
+  const open = async (first: unknown = PAGE_1) => {
+    state.apiJson.mockResolvedValueOnce(first);
+    render(); await settle();
+    return render();
+  };
+  let log: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { log = vi.spyOn(console, "error").mockImplementation(() => {}); });
+  afterEach(() => log.mockRestore());
+
+  it("移動に失敗したら元のページ番号と行のままにし、再試行で移動先を取得する", async () => {
+    let list = await open();
+    state.apiJson.mockRejectedValueOnce(new Error("503"));
+    list.pagination.onPageChange(2); list = render();
+    expect(list.pagination).toMatchObject({ page: 1, targetPage: 2 });
+    await settle(); list = render();
+    expect(list.pagination).toMatchObject({ page: 1, targetPage: 1, totalPages: 3 });
+    expect(list.items).toEqual([{ id: 1 }]);
+    expect(list.error).toBe("商品一覧の2ページ目の取得に失敗しました。再試行してください。");
+
+    state.apiJson.mockResolvedValueOnce(PAGE_2);
+    await list.retry(); list = render();
+    expect(list.pagination.page).toBe(2); expect(list.items).toEqual([{ id: 51 }]); expect(list.error).toBeNull();
+    expect(requestedPages()).toEqual([1, 2, 2]);
+  });
+
+  it("失敗した移動先を、もう一度「次へ」でも取得できる", async () => {
+    let list = await open();
+    state.apiJson.mockRejectedValueOnce(new Error("503")).mockResolvedValueOnce(PAGE_2);
+    list.pagination.onPageChange(2); await settle(); list = render();
+    list.pagination.onPageChange(list.pagination.targetPage + 1); await settle(); list = render();
+    expect(list.pagination.page).toBe(2); expect(list.items).toEqual([{ id: 51 }]);
+  });
+
+  it("続けて移動したら最後の移動先だけを表示し、遅れて届いた応答は捨てる", async () => {
+    let list = await open();
+    const second = deferred<unknown>(); const third = deferred<unknown>();
+    state.apiJson.mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise);
+    list.pagination.onPageChange(list.pagination.targetPage + 1); list = render();
+    list.pagination.onPageChange(list.pagination.targetPage + 1); list = render();
+    expect(list.pagination).toMatchObject({ page: 1, targetPage: 3 });
+    third.resolve(PAGE_3); await settle();
+    second.resolve(PAGE_2); await settle(); list = render();
+    expect(list.pagination).toMatchObject({ page: 3, targetPage: 3 }); expect(list.items).toEqual([{ id: 101 }]);
+    expect(list.refreshing).toBe(false);
+  });
+
+  it("移動に失敗した後の編集では、表示中のページを取り直す", async () => {
+    let list = await open();
+    state.apiJson.mockRejectedValueOnce(new Error("503"));
+    list.pagination.onPageChange(2); await settle(); list = render();
+    state.apiJson.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce(PAGE_1);
+    expect(await list.save({ name: "A" }, 1)).toEqual({ ok: true }); list = render();
+    expect(requestedPages()).toEqual([1, 2, 1]);
+    expect(list.pagination.page).toBe(1); expect(list.error).toBeNull();
+  });
+
+  it("最終ページの最後の1件を削除した後、前ページの取得に失敗しても消した行を残さない", async () => {
+    let list = await open({ products: [{ id: 1 }], total: 51 });
+    state.apiJson.mockResolvedValueOnce({ products: [{ id: 51 }], total: 51 });
+    list.pagination.onPageChange(2); await settle(); list = render();
+    state.apiJson
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ products: [], total: 50 })
+      .mockRejectedValueOnce(new Error("503"));
+    expect(await list.remove(51)).toEqual({ ok: true }); list = render();
+    expect(list.items).toEqual([]);
+    expect(list.pagination).toMatchObject({ page: 2, totalPages: 2 });
+    expect(list.error).toBe("商品を削除しました。商品一覧の1ページ目の取得に失敗しました。再試行してください。");
+
+    state.apiJson.mockResolvedValueOnce({ products: [{ id: 1 }], total: 50 });
+    await list.retry(); list = render();
+    expect(list.pagination).toMatchObject({ page: 1, totalPages: 1 }); expect(list.items).toEqual([{ id: 1 }]);
+  });
+
+  it("削除後の再取得に失敗しても、消した行だけを取り除く", async () => {
+    let list = await open({ products: [{ id: 1 }, { id: 2 }], total: 2 });
+    state.apiJson.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error("503"));
+    await list.remove(1); list = render();
+    expect(list.items).toEqual([{ id: 2 }]);
+    expect(list.error).toBe("商品を削除しました。商品一覧の取得に失敗しました。再試行してください。");
+  });
 });
